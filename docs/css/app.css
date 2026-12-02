@@ -195,3 +195,23 @@ p { margin: 0 0 12px; }
 /* Optional browser-location feedback, without moving the hex controls. */
 .pgis-location-status {position:absolute; top:10px; right:10px; z-index:500; max-width:235px; padding:6px 9px; border-radius:6px; font-size:.78rem; color:#243343; background:rgba(255,255,255,.92); box-shadow:0 1px 5px #67788855; pointer-events:none;}
 .pgis-location-status:empty {display:none;}
+
+/* The seagrass-disappearance map uses the full available width. */
+.pgis-benefit-panel[hidden] { display: none; }
+.pgis-body:has(.pgis-benefit-panel[hidden]) { grid-template-columns: minmax(0, 1fr); }
+.pgis-map-controls {
+  display: flex; gap: 10px; align-items: center; flex-wrap: wrap;
+  padding: 10px 12px; background: #f9fbfc; border-bottom: 1px solid #dae3e9;
+}
+.pgis-map-controls label { font-weight: 600; font-size: .8rem; }
+.pgis-map-controls select {
+  max-width: 205px; min-height: 40px; border: 1px solid #bacad2;
+  border-radius: 7px; background: white; font: inherit; font-size: .85rem; padding: 5px;
+}
+@media (max-width: 800px) {
+  .pgis-map-controls { gap: 6px; }
+  .pgis-map-controls select { flex: 1 1 130px; }
+}
+
+.nav-btn:disabled { opacity: .45; cursor: not-allowed; }
+#benefit-followup { scroll-margin-top: 125px; margin-top: 24px; }

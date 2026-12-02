@@ -1,9 +1,8 @@
-/* Service worker: keeps a copy of every app file on the device so the survey
-   opens with no internet. Map tiles from openstreetmap.org are NOT cached
-   (OSM's tile policy forbids bulk caching); offline, the bundled coastline shows. */
+/* Service worker caches the survey + grid, never third-party tile layers.
+   Offline, the bundled hexagonal grid appears on a plain background without street/satellite tiles. */
 
 // Bump together with APP_VERSION in js/config.js whenever any file in docs/ changes.
-const CACHE_VERSION = "1.0.0";
+const CACHE_VERSION = "2.1.1";
 const CACHE_NAME = `seagrass-survey-${CACHE_VERSION}`;
 const ASSETS = [
   "./",
@@ -18,7 +17,6 @@ const ASSETS = [
   "vendor/leaflet/leaflet.js",
   "vendor/leaflet/leaflet.css",
   "data/hexes.geojson",
-  "data/coastline.geojson",
   "photos/seagrass-wakatobi.jpg",
   "photos/seagrass-west-java.jpg",
   "icons/icon-192.png",

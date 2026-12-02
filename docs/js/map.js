@@ -8,14 +8,15 @@ function clone(value) { return JSON.parse(JSON.stringify(value)); }
 function emptySelection() { return Object.create(null); }
 
 export function createBenefitMap(root, options) {
-  const { benefitGroups, focusAreas, hexes, coastline, snapshot, onChange } = options;
+  const { benefitGroups, focusAreas, hexes, snapshot, onChange } = options;
+  const lossMode = options.mode === "loss";
 
   root.innerHTML = `
     <section class="pgis-panel">
       <header class="pgis-top">
         <div class="pgis-heading">
-          <strong>Choose a benefit, then tap the map</strong>
-          <span>Tap a cell again to remove the current benefit. Cells can have multiple benefits.</span>
+          <strong>${lossMode ? "Mark areas where seagrass has disappeared" : "Choose a benefit, then tap the map"}</strong>
+          <span>${lossMode ? "Tap each remembered location; tap again to remove it." : "Tap a cell again to remove the current benefit. Cells can have multiple benefits."}</span>
         </div>
         <div class="pgis-top-buttons">
           <button type="button" data-role="locate" aria-label="Show my current location on the map">Show my location</button>
@@ -24,7 +25,7 @@ export function createBenefitMap(root, options) {
         </div>
       </header>
       <div class="pgis-body">
-        <aside class="pgis-benefit-panel" aria-label="Benefit selection">
+        <aside class="pgis-benefit-panel" aria-label="Benefit selection" ${lossMode ? 'hidden' : ''}>
           <div class="pgis-benefit-tabs" data-role="benefit-tabs"></div>
           <p class="pgis-small">Choose one benefit:</p>
           <div class="pgis-benefit-list" data-role="benefit-list"></div>
@@ -35,11 +36,21 @@ export function createBenefitMap(root, options) {
           </div>
         </aside>
         <div class="pgis-map-panel">
+          <div class="pgis-map-controls">
+            <label for="pgis-basemap">Map background</label>
+            <select id="pgis-basemap" data-role="basemap">
+              <option value="streets">Street map (online)</option>
+              <option value="satellite">Satellite imagery (online)</option>
+              <option value="offline">Offline plain background</option>
+            </select>
+            <label for="pgis-region">Study area</label>
+            <select id="pgis-region" data-role="region"><option value="">Tanjung Pinang coast</option></select>
+          </div>
           <div class="pgis-map" data-role="map" aria-label="Interactive seagrass benefit mapping grid"></div>
           <div class="pgis-location-status" data-role="location-status" role="status" aria-live="polite"></div>
-          <div class="pgis-legend"><span class="pgis-legend-dot active"></span> Current benefit
-            <span class="pgis-legend-dot other"></span> Other mapped benefits
-            <span class="pgis-legend-dot none"></span> Not mapped
+          <div class="pgis-legend"><span class="pgis-legend-dot active"></span> ${lossMode ? "Seagrass no longer present" : "Current benefit"}
+            ${lossMode ? "" : '<span class="pgis-legend-dot other"></span> Other mapped benefits'}
+            <span class="pgis-legend-dot none"></span> Not marked
           </div>
         </div>
       </div>
@@ -47,7 +58,7 @@ export function createBenefitMap(root, options) {
         <span class="pgis-status" data-role="status" aria-live="polite"></span>
       </div>
       <div class="pgis-notes">
-        <label for="pgis-notes">Additional notes about the places you marked (optional)</label>
+        <label for="pgis-notes">${lossMode ? "Additional notes about places where seagrass disappeared (optional)" : "Additional notes about the places you marked (optional)"}</label>
         <textarea id="pgis-notes" data-role="notes" maxlength="5000"
           placeholder="Anything else you want us to know?"></textarea>
       </div>
@@ -64,6 +75,8 @@ export function createBenefitMap(root, options) {
   const locationStatus = $('[data-role="location-status"]');
   const undoBtn = $('[data-role="undo"]');
   const clearBtn = $('[data-role="clear"]');
+  const basemapSelect = $('[data-role="basemap"]');
+  const regionSelect = $('[data-role="region"]');
 
   const groups = benefitGroups;
   const groupNames = Object.keys(groups);
@@ -73,6 +86,7 @@ export function createBenefitMap(root, options) {
   let benefit = groups[group][0];
   let saveState = "";
   let saveSequence = 0;
+  let otherTexts = {};
   const history = [];
   const layers = new Map();
   const lookup = new Map();
@@ -83,10 +97,11 @@ export function createBenefitMap(root, options) {
       hex_id, categories: [...response.categories],
     })),
     notes: notes.value,
-    // Like the Streamlit app, keep "Other" text only while a cell uses "Other".
-    other_benefit_text: Object.values(selected).some(
-      response => response.categories.includes("Other")
-    ) ? otherValue.value : "",
+    // Separate text entries for both "Other" benefit groups, avoiding ambiguous exports.
+    other_benefit_texts: Object.fromEntries(Object.entries(otherTexts).filter(
+      ([category, text]) => text && Object.values(selected).some(r => r.categories.includes(category))
+    )),
+    other_benefit_text: otherValue.value || "",
   });
 
   const restore = (saved) => {
@@ -100,7 +115,12 @@ export function createBenefitMap(root, options) {
       }
     }
     notes.value = saved && saved.notes ? saved.notes : "";
-    otherValue.value = saved && saved.other_benefit_text ? saved.other_benefit_text : "";
+    otherTexts = { ...(saved && saved.other_benefit_texts ? saved.other_benefit_texts : {}) };
+    // Preserve the old "Other" note if an older participant record is opened.
+    if (saved && saved.other_benefit_text && !Object.keys(otherTexts).length) {
+      otherTexts["Other"] = saved.other_benefit_text;
+    }
+    otherValue.value = otherTexts[benefit] || "";
   };
 
   // Save after every change. A sequence number keeps an older, slower save
@@ -120,53 +140,65 @@ export function createBenefitMap(root, options) {
     );
   };
 
-  const center = focusAreas.Sanur.center;
+  // Fit the complete grid rather than a fixed bounding box so none of the
+  // hexagons are cropped on initial load, including on narrow tablet screens.
+  const regionBounds = L.geoJSON(hexes).getBounds();
+  const fitGrid = () => map.fitBounds(regionBounds, { padding: [30, 30] });
   const map = L.map($('[data-role="map"]'), {
     preferCanvas: true,
     zoomControl: true,
-    // Stay inside the area covered by data/coastline.geojson.
-    minZoom: 11,
-    maxBounds: L.latLngBounds([-8.82, 115.15], [-8.44, 115.62]),
+    minZoom: 7,
+    maxZoom: 18,
+    maxBounds: L.latLngBounds([[0.70, 104.17], [1.16, 104.72]]),
     maxBoundsViscosity: 0.8,
-  }).setView(center, 13);
-
-  // Offline basemap: bundled OSM land polygons, drawn *under* the online
-  // street tiles. Online, tiles cover it; offline, tiles fail and the land shows.
-  map.createPane("land");
-  map.getPane("land").style.zIndex = 150;
-  if (coastline) {
-    L.geoJSON(coastline, {
-      pane: "land",
-      interactive: false,
-      style: { color: "#7f8f7a", weight: 1, fillColor: "#ede8d8", fillOpacity: 1 },
-    }).addTo(map);
+  });
+  fitGrid();
+  const tileSources = {
+    streets: L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", {
+      maxZoom: 19,
+      attribution: "&copy; OpenStreetMap contributors",
+    }),
+    satellite: L.tileLayer("https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}", {
+      maxZoom: 18,
+      attribution: "Tiles &copy; Esri, Maxar, Earthstar Geographics, and the GIS User Community",
+    }),
+  };
+  let currentTiles = null;
+  const setBackground = choice => {
+    if (currentTiles) map.removeLayer(currentTiles);
+    currentTiles = tileSources[choice] || null;
+    if (currentTiles) currentTiles.addTo(map);
+    locationStatus.textContent = !navigator.onLine && choice !== "offline"
+      ? "Offline: online background unavailable. The complete hexagon grid is still visible."
+      : choice === "offline" ? "Offline plain background: mapping grid only (no basemap tiles)." : "";
+  };
+  for (const tileLayer of Object.values(tileSources)) {
+    tileLayer.on("tileerror", () => {
+      if (currentTiles === tileLayer && !locationStatus.dataset.busy) {
+        locationStatus.textContent = "Online map tiles unavailable. The hexagon grid remains available.";
+      }
+    });
+    tileLayer.on("load", () => {
+      if (currentTiles === tileLayer && !locationStatus.dataset.busy && navigator.onLine) {
+        locationStatus.textContent = "";
+      }
+    });
   }
-  let tileErrors = 0;
-  const tiles = L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", {
-    maxZoom: 19,
-    attribution: "&copy; OpenStreetMap contributors",
-  }).addTo(map);
-  // Leaflet fires "load" even when tiles failed, so only clear the notice
-  // after a round of tile loading with no errors.
-  tiles.on("loading", () => { tileErrors = 0; });
-  tiles.on("tileerror", () => {
-    tileErrors += 1;
-    if (!locationStatus.dataset.busy) {
-      locationStatus.textContent = "Offline: street map unavailable, showing coastline only.";
-    }
-  });
-  tiles.on("load", () => {
-    if (!tileErrors && !locationStatus.dataset.busy &&
-        locationStatus.textContent.startsWith("Offline")) {
-      locationStatus.textContent = "";
-    }
-  });
+  basemapSelect.onchange = () => setBackground(basemapSelect.value);
+  setBackground("streets");
+  for (const [name] of Object.entries(focusAreas)) {
+    const option = document.createElement("option");
+    option.value = name;
+    option.textContent = name;
+    regionSelect.append(option);
+  }
+  regionSelect.onchange = fitGrid;
 
   for (const [name, info] of Object.entries(focusAreas)) {
     L.circleMarker(info.center, {
       radius: 4, color: "#1d3340", weight: 2,
       fillColor: "#1d3340", fillOpacity: 1, interactive: false,
-    }).bindTooltip(name, { permanent: true, direction: "right", className: "pgis-place-label" })
+    }).bindTooltip(name, { permanent: false, direction: "right", className: "pgis-place-label" })
       .addTo(map);
   }
 
@@ -207,7 +239,7 @@ export function createBenefitMap(root, options) {
             interactive: false,
           }).addTo(map);
         }
-        map.setView(latlng, Math.max(map.getZoom(), 13));
+        map.setView(latlng, Math.max(map.getZoom(), 12));
         locateBtn.textContent = "Update my location";
         done("Current location shown (approximate).");
       },
@@ -276,12 +308,14 @@ export function createBenefitMap(root, options) {
       benefitList.appendChild(button);
     });
     benefitList.scrollTop = oldScroll;
-    otherWrap.hidden = benefit !== "Other";
+    otherWrap.hidden = lossMode || !benefit.startsWith("Other");
+    otherValue.value = otherTexts[benefit] || "";
   };
 
   function refreshStatus(message = "") {
     const count = Object.keys(selected).length;
-    status.textContent = `${count} grid cells · ${countAssignments()} benefit assignments` +
+    status.textContent = `${count} grid cells` +
+      (lossMode ? " marked as lost seagrass" : ` · ${countAssignments()} benefit assignments`) +
       (saveState ? ` · ${saveState}` : "") +
       (message ? ` · ${message}` : "");
     status.classList.toggle("error", saveState.startsWith("NOT SAVED"));
@@ -320,20 +354,18 @@ export function createBenefitMap(root, options) {
     });
   }
 
-  for (const feature of hexes.features) {
-    const id = feature.properties.hex_id;
-    const layer = L.geoJSON(feature, {
-      style: currentStyle(id),
-      onEachFeature: (_feature, cell) => {
-        cell.on("click", event => {
-          L.DomEvent.stopPropagation(event);
-          toggleHex(id);
-        });
-      },
-    });
-    layer.addTo(map);
-    layers.set(id, layer);
-  }
+  // Render as one Leaflet canvas-backed GeoJSON layer for iPad responsiveness.
+  L.geoJSON(hexes, {
+    style: feature => currentStyle(feature.properties.hex_id),
+    onEachFeature: (feature, cell) => {
+      const id = feature.properties.hex_id;
+      layers.set(id, cell);
+      cell.on("click", event => {
+        L.DomEvent.stopPropagation(event);
+        toggleHex(id);
+      });
+    },
+  }).addTo(map);
 
   restore(snapshot);
   refreshUI();
@@ -346,16 +378,20 @@ export function createBenefitMap(root, options) {
   };
   clearBtn.onclick = () => {
     if (!Object.keys(selected).length) return;
-    if (!window.confirm("Clear all mapped benefits and selections?")) return;
+    if (!window.confirm(lossMode ? "Clear all marked loss locations?" : "Clear all mapped benefits and selections?")) return;
     commitChange(() => { selected = emptySelection(); });
   };
-  notes.oninput = otherValue.oninput = () => {
-    persist();
-    refreshStatus();
+  notes.oninput = () => { persist(); refreshStatus(); };
+  otherValue.oninput = () => {
+    otherTexts[benefit] = otherValue.value;
+    persist(); refreshStatus();
   };
 
   // The map container may get its final size only after layout settles.
-  setTimeout(() => map.invalidateSize(), 20);
+  setTimeout(() => {
+    map.invalidateSize();
+    fitGrid();
+  }, 20);
 
   return {
     destroy() { map.remove(); root.replaceChildren(); },

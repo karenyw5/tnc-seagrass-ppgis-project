@@ -11,7 +11,11 @@ export const TABLE_COLUMNS = {
     "map_status", "location_confidence", "uncertain_locations",
     "goods_uses_json", "top_benefits_json", "benefit_frequency",
     "affected_life", "affected_life_other", "main_concerns_json", "main_concerns_other",
-    "device_name", "created_at",
+    "device_name", "created_at", "consent_started_at", "gender", "education",
+    "education_other", "age_group", "income_share", "expense_reduction",
+    "alternative_income_difficulty", "importance_text", "community_change_text",
+    "loss_observed", "loss_map_status", "last_seagrass_seen", "loss_concern_text",
+    "map_ease", "mapping_assistance", "mapping_feedback",
   ],
   mapped_hexes: [
     "participant_id", "hex_id", "focus_area", "geometry_geojson", "notes", "saved_at",
@@ -19,7 +23,11 @@ export const TABLE_COLUMNS = {
   ],
   hex_values: ["participant_id", "hex_id", "value_category", "device_name"],
   participant_submissions: [
-    "participant_id", "notes", "saved_at", "other_benefit_text", "device_name",
+    "participant_id", "notes", "saved_at", "other_benefit_text",
+    "other_benefit_texts_json", "device_name",
+  ],
+  lost_seagrass_hexes: [
+    "participant_id", "hex_id", "focus_area", "geometry_geojson", "saved_at", "device_name",
   ],
 };
 
@@ -74,6 +82,23 @@ function surveyRow(record) {
     main_concerns_other: concerns.includes("Other") ? a.main_concerns_other || "" : "",
     device_name: record.device_name,
     created_at: record.created_at,
+    consent_started_at: a.consent_started_at || "",
+    gender: a.gender ?? null,
+    education: a.education ?? null,
+    education_other: a.education === "Other" ? a.education_other || "" : "",
+    age_group: a.age_group ?? null,
+    income_share: a.benefits !== "No" ? a.income_share ?? null : null,
+    expense_reduction: a.benefits !== "No" ? a.expense_reduction ?? null : null,
+    alternative_income_difficulty: a.benefits !== "No" ? a.alternative_income_difficulty ?? null : null,
+    importance_text: a.benefits !== "No" ? a.importance_text || "" : "",
+    community_change_text: a.benefits !== "No" ? a.community_change_text || "" : "",
+    loss_observed: a.loss_observed ?? null,
+    loss_map_status: a.loss_observed === "Yes" ? a.loss_map_status || "I want to mark areas" : null,
+    last_seagrass_seen: a.loss_observed === "Yes" ? a.last_seagrass_seen ?? null : null,
+    loss_concern_text: a.loss_observed === "Yes" ? a.loss_concern_text || "" : "",
+    map_ease: a.map_ease ?? null,
+    mapping_assistance: a.mapping_assistance ?? null,
+    mapping_feedback: a.mapping_feedback || "",
   };
 }
 
@@ -81,11 +106,14 @@ export function buildTables(records, hexes) {
   const known = new Map(hexes.features.map(f => [f.properties.hex_id, f]));
   const tables = {
     participant_surveys: [], mapped_hexes: [], hex_values: [], participant_submissions: [],
+    lost_seagrass_hexes: [],
   };
   for (const record of records) {
     tables.participant_surveys.push(surveyRow(record));
     const map = record.map || {};
-    const selected = (map.selected || []).filter(item => known.has(item.hex_id));
+    const selected = record.answers.benefits !== "No" &&
+      (!record.answers.map_status || record.answers.map_status === "I want to map my benefits")
+      ? (map.selected || []).filter(item => known.has(item.hex_id)) : [];
     for (const item of selected) {
       const feature = known.get(item.hex_id);
       tables.mapped_hexes.push({
@@ -110,8 +138,24 @@ export function buildTables(records, hexes) {
         notes: map.notes || "",
         saved_at: map.saved_at,
         other_benefit_text: map.other_benefit_text || "",
+        other_benefit_texts_json: JSON.stringify(map.other_benefit_texts || {}),
         device_name: record.device_name,
       });
+    }
+    if (record.answers.loss_observed === "Yes" &&
+        (!record.answers.loss_map_status || record.answers.loss_map_status === "I want to mark areas")) {
+      for (const item of record.loss_map?.selected || []) {
+        const feature = known.get(item.hex_id);
+        if (!feature) continue;
+        tables.lost_seagrass_hexes.push({
+          participant_id: record.participant_id,
+          hex_id: item.hex_id,
+          focus_area: feature.properties.focus_area,
+          geometry_geojson: JSON.stringify(feature.geometry),
+          saved_at: record.loss_map.saved_at || null,
+          device_name: record.device_name,
+        });
+      }
     }
   }
   return tables;
@@ -153,6 +197,23 @@ function toGeojson(tables) {
   }, null, 2);
 }
 
+function lossesGeojson(tables) {
+  return JSON.stringify({
+    type: "FeatureCollection",
+    features: tables.lost_seagrass_hexes.map(row => ({
+      type: "Feature",
+      geometry: JSON.parse(row.geometry_geojson),
+      properties: {
+        participant_id: row.participant_id,
+        hex_id: row.hex_id,
+        focus_area: row.focus_area,
+        device_name: row.device_name,
+        observation: "Seagrass formerly present; no longer observed",
+      },
+    })),
+  }, null, 2);
+}
+
 function safeName(text) {
   return (text || "device").replace(/[^A-Za-z0-9_-]+/g, "-").replace(/^-+|-+$/g, "") || "device";
 }
@@ -170,11 +231,14 @@ export function buildExportFiles(records, hexes, deviceName, now = new Date()) {
   const files = [];
   const bundle = {
     format: "seagrass-survey-export",
-    format_version: 1,
+    format_version: 2,
     app_version: APP_VERSION,
     device_name: deviceName,
     exported_at: now.toISOString(),
     tables,
+    // Preserve untouched on-device source records as an archival safety net.
+    // Older Bali-map hex IDs do not exist in the new Riau grid, but remain here.
+    raw_participants: records,
   };
   files.push(new File([JSON.stringify(bundle, null, 1)], `${prefix}_all.json`,
     { type: "application/json" }));
@@ -183,6 +247,8 @@ export function buildExportFiles(records, hexes, deviceName, now = new Date()) {
       { type: "text/csv" }));
   }
   files.push(new File([toGeojson(tables)], `${prefix}_mapped_benefits.geojson`,
+    { type: "application/geo+json" }));
+  files.push(new File([lossesGeojson(tables)], `${prefix}_lost_seagrass.geojson`,
     { type: "application/geo+json" }));
   return files;
 }

@@ -5,8 +5,11 @@
 
 import {
   APP_VERSION, FOCUS_AREAS, BENEFIT_GROUPS, GOODS, OCCUPATIONS, FAMILIARITY_CHOICES,
-  MAP_CHOICES, CONFIDENCE_CHOICES, GOODS_USES, FREQUENCY_CHOICES, AFFECTED_CHOICES,
-  CONCERN_CHOICES, EXCLUSIVE_CONCERNS, SECTIONS, PHOTOS,
+  MAP_CHOICES, LOSS_MAP_CHOICES, CONFIDENCE_CHOICES, GOODS_USES, FREQUENCY_CHOICES,
+  AFFECTED_CHOICES, GENDER_CHOICES, EDUCATION_CHOICES, AGE_CHOICES,
+  HOUSEHOLD_INCOME_CHOICES, HOUSEHOLD_EXPENSE_CHOICES, ALTERNATIVE_INCOME_CHOICES,
+  CONCERN_CHOICES, EXCLUSIVE_CONCERNS, LOSS_STATUS_CHOICES, LOSS_TIME_CHOICES,
+  EASE_CHOICES, ASSISTANCE_CHOICES, SECTIONS, PHOTOS,
 } from "./config.js";
 import {
   openDb, getParticipant, listParticipants, putParticipant, getMeta, setMeta,
@@ -28,7 +31,6 @@ let lastExportAt = null;
 let showingData = false;
 let exportMessage = ""; // Survives the Data screen re-rendering after an export.
 let hexes = null;
-let coastline = null;
 let activeMap = null;
 let writeChain = Promise.resolve();
 
@@ -118,9 +120,9 @@ function blankRecord(id) {
     updated_at: null,
     completed_at: null,
     section: "Introduction",
-    revealed_questions: 1,
     answers: { good_use: {}, rank: [], main_concerns: [] },
-    map: { selected: [], notes: "", other_benefit_text: "", saved_at: null },
+    map: { selected: [], notes: "", other_benefit_text: "", other_benefit_texts: {}, saved_at: null },
+    loss_map: { selected: [], notes: "", saved_at: null },
     stored: false,
   };
 }
@@ -131,7 +133,8 @@ function hasContent(r) {
     Array.isArray(value) ? value.length > 0
       : value && typeof value === "object" ? Object.keys(value).length > 0
         : value !== null && value !== undefined && value !== "");
-  return answered || r.map.selected.length > 0 || Boolean(r.map.notes) || r.revealed_questions > 1;
+  return answered || r.map.selected.length > 0 || Boolean(r.map.notes) ||
+    (r.loss_map?.selected.length || 0) > 0 || Boolean(r.loss_map?.notes);
 }
 
 /** Save the current participant. Writes are queued so they land in order. */
@@ -197,6 +200,7 @@ function renderNav() {
     type: "button",
     class: "nav-btn" + (!showingData && record.section === section ? " active" : ""),
     "aria-current": !showingData && record.section === section ? "page" : null,
+    disabled: !record.answers.consent_started_at && section !== "Introduction",
     text: section,
     onClick: () => navigate(section),
   })));
@@ -214,190 +218,147 @@ function renderIntroduction() {
   }
   parts.push(
     h("h1", { text: "Seagrass Mapping Survey" }),
-    h("h2", { class: "subtitle", text: "Introduction" }),
-    h("p", { text: "We want to understand which seagrass areas matter to you and your community, what benefits you receive from them, and where those benefits occur." }),
-    h("p", { text: "Your responses will help us understand the importance of seagrass areas for local communities. We may use summarized findings and maps in a later workshop with people involved in seagrass conservation and management." }),
-    h("p", { text: "Participation is voluntary. You may skip questions, decline to share locations, or stop at any time." }),
-    button("Begin survey →", () => navigate("Introductory questions"), "primary"),
+    h("p", { text: "We want to learn what you currently think about local seagrass habitats. Using this online mapping tool, we will ask you about the benefits, uses, and threats to seagrass in Indonesia, and which areas you think are most important to protect or restore. Your answers will help us compare local community views with practitioner views to improve coastal management. Your answers are private and will only be seen by the University of Michigan research team. If we publish or share any comments, we will use fake names (pseudonyms) so no one can identify you." }),
+    card("Risks and Benefits", h("p", { text: "Your answers are anonymous, which means no one will know which answers belong to you. There are no known risks to taking part in this survey." })),
+    card("Participants’ Rights", h("p", { text: "Taking part in this survey is completely voluntary. By starting the survey, you agree to participate. You can stop at any time. We may share the results of this study at professional meetings, in scientific papers, or with other researchers for future studies, but your answers will always stay anonymous." })),
+    card("Contact Information", h("p", {}, "If you have any questions or concerns about this study, please contact Derek Van Berkel at ", h("a", { href: "mailto:dbvanber@umich.edu", text: "dbvanber@umich.edu" }), ".")),
+    button("Begin survey →", () => {
+      if (!record.answers.consent_started_at) record.answers.consent_started_at = new Date().toISOString();
+      navigate("Initial questions");
+    }, "primary"),
   );
   return parts;
 }
 
-function reveal(number) {
-  record.revealed_questions = Math.max(number, record.revealed_questions);
-  save();
-  render();
+function renderInitialQuestions() {
+  const a = record.answers;
+  const parts = [h("h1", { text: "Initial questions" })];
+  const needsExplanation = a.familiarity && a.familiarity !== FAMILIARITY_CHOICES[0];
+  parts.push(card("1. How familiar are you with seagrass?",
+    radios("familiarity", FAMILIARITY_CHOICES, a.familiarity, v => answer("familiarity", v)),
+    needsExplanation ? info("Seagrass is a flowering plant rooted in shallow coastal waters. Unlike seaweed, it has roots, leaves, and flowers. Seagrass can form underwater meadows that provide habitat for fish and other marine animals.") : null,
+    needsExplanation ? h("div", { class: "photos" }, PHOTOS.map(photo => h("figure", {},
+      h("img", { src: photo.src, alt: photo.caption, loading: "lazy" }),
+      h("figcaption", { text: photo.caption })))) : null,
+    needsExplanation ? caption("These photos show seagrass examples from elsewhere in Indonesia. Replace them with verified Riau Islands seagrass plants and meadow photos before field deployment.") : null));
+
+  parts.push(card("2. Do you utilize any seagrass areas or receive any benefits from them?",
+    radios("benefits", ["Yes", "No"], a.benefits, v => answer("benefits", v)),
+    a.benefits === "No" ? info("Section 2 (Ecosystem benefits) will be skipped. The other sections remain available.") : null));
+  parts.push(button("Continue to Section 1 →", () => navigate("Sociodemographic information"), "primary"));
+  return parts;
 }
 
-function renderIntroQuestions() {
+function renderSociodemographic() {
   const a = record.answers;
-  const parts = [
-    h("h1", { text: "Introductory questions" }),
-    caption("Questions appear progressively, but remain visible so you can scroll back and update answers. All questions are optional."),
+  return [
+    h("h1", { text: "Section 1: Sociodemographic Information" }),
+    card("1. What is your main occupation or livelihood?",
+      radios("occupation", OCCUPATIONS, a.occupation, v => answer("occupation", v)),
+      a.occupation === "Other" ? textInput("Other occupation (optional)", a.occupation_other,
+        v => answer("occupation_other", v, { rerender: false })) : null),
+    card("2. How do you define your gender?",
+      radios("gender", GENDER_CHOICES, a.gender, v => answer("gender", v))),
+    card("3. What is the highest level of education you have completed?",
+      radios("education", EDUCATION_CHOICES, a.education, v => answer("education", v)),
+      a.education === "Other" ? textInput("Other education (optional)", a.education_other,
+        v => answer("education_other", v, { rerender: false })) : null),
+    card("4. What is your age group?",
+      radios("age", AGE_CHOICES, a.age_group, v => answer("age_group", v))),
+    button(a.benefits === "No" ? "Continue to Section 3 →" : "Continue to Section 2 →",
+      () => navigate(a.benefits === "No" ? "Changes in seagrass areas" : "Ecosystem benefits"), "primary"),
   ];
-
-  parts.push(card("1. What is your main occupation or livelihood?",
-    radios("occupation", OCCUPATIONS, a.occupation, v => answer("occupation", v)),
-    a.occupation === "Other"
-      ? textInput("Please specify (optional)", a.occupation_other,
-        v => answer("occupation_other", v, { rerender: false }))
-      : null,
-    record.revealed_questions < 2 ? button("Next question →", () => reveal(2), "primary") : null));
-
-  if (record.revealed_questions >= 2) {
-    const explain = a.familiarity && a.familiarity !== FAMILIARITY_CHOICES[0];
-    parts.push(card("2. How familiar are you with seagrass?",
-      radios("familiarity", FAMILIARITY_CHOICES, a.familiarity, v => answer("familiarity", v)),
-      explain ? info("Seagrass is a flowering plant rooted in shallow coastal waters. Unlike seaweed, it has roots, leaves, and flowers. Seagrass can form underwater meadows that provide habitat for fish and other marine animals.") : null,
-      explain ? h("div", { class: "photos" }, PHOTOS.map(photo => h("figure", {},
-        h("img", { src: photo.src, alt: "Seagrass photo: " + photo.caption, loading: "lazy" }),
-        h("figcaption", { text: photo.caption })))) : null,
-      record.revealed_questions < 3 ? button("Next question →", () => reveal(3), "primary") : null));
-  }
-
-  if (record.revealed_questions >= 3) {
-    const noBenefits = a.benefits === "No";
-    parts.push(card("3. Do you use seagrass areas or receive any benefits from them?",
-      radios("benefits", ["Yes", "No"], a.benefits, v => answer("benefits", v)),
-      noBenefits ? caption("Personal-benefit mapping is skipped; continue to Question 10.") : null,
-      button(noBenefits ? "Continue to Question 10 →" : "Continue to mapping →",
-        () => navigate(noBenefits ? "Follow-up questions" : "Mapping"), "primary")));
-  }
-  return parts;
 }
 
-function renderMapping() {
+function renderBenefits() {
   const a = record.answers;
-  const parts = [h("h1", { text: "4. What benefits do you receive from seagrass areas, and where?" })];
+  const parts = [h("h1", { text: "Section 2: Ecosystem Benefit" })];
   if (a.benefits === "No") {
-    parts.push(info("You answered No to Question 3, so personal-benefit mapping is skipped."),
-      button("Continue to Question 10 →", () => navigate("Follow-up questions"), "primary"));
+    parts.push(info("You answered No to the benefits question. Section 2 is skipped."),
+      button("Continue to Section 3 →", () => navigate("Changes in seagrass areas"), "primary"));
     return parts;
   }
-  parts.push(
-    h("p", {}, h("strong", { text: "Choose one benefit, then tap all grid cells connected to it. Switch to another benefit and repeat. Your map is saved automatically." })),
-    caption("Select multiple cells for each benefit if needed. The same cell may provide several benefits. Tap a cell again to remove the currently selected benefit."),
-  );
-  const status = a.map_status || MAP_CHOICES[0];
-  parts.push(h("div", { class: "field" },
-    h("label", { for: "map-status", text: "Mapping participation (choose another option if you do not want to map):" }),
-    (() => {
-      const el = h("select", { id: "map-status", onChange: () => answer("map_status", el.value) },
-        MAP_CHOICES.map(choice => h("option", { value: choice, text: choice, selected: choice === status })));
-      return el;
-    })()));
-
-  if (status !== MAP_CHOICES[0]) {
-    parts.push(info(`Mapping skipped: ${status}.`),
-      button("Continue to follow-up questions →", () => navigate("Follow-up questions"), "primary"));
-    return parts;
-  }
-
-  const mapRoot = h("div", { class: "pgis-root" });
-  parts.push(mapRoot,
-    h("div", { class: "after-map" },
-      button("Continue to follow-up questions →", () => navigate("Follow-up questions"), "primary")));
-  // Create the map after the container is in the document.
-  queueMicrotask(() => {
-    activeMap = createBenefitMap(mapRoot, {
-      benefitGroups: BENEFIT_GROUPS,
-      focusAreas: FOCUS_AREAS,
-      hexes,
-      coastline,
-      snapshot: record.map,
-      onChange: snapshot => {
-        record.map = { ...snapshot, saved_at: new Date().toISOString() };
-        return save();
-      },
+  parts.push(card("1. What benefits do you receive from seagrass areas, and where?",
+    h("p", { text: "Choose one benefit, then click all grid cells connected to it. Your selections save automatically; choose another benefit and repeat." }),
+    caption("Select multiple cells for each benefit if needed. The same cell may provide several benefits. Reuse previously selected locations when appropriate. Review or edit your selections before finishing."),
+    select("Mapping participation", MAP_CHOICES, a.map_status || MAP_CHOICES[0],
+      v => answer("map_status", v || MAP_CHOICES[0]), "Choose an option")));
+  const mapStatus = a.map_status || MAP_CHOICES[0];
+  if (mapStatus === MAP_CHOICES[0]) {
+    const mapRoot = h("div", { class: "pgis-root" });
+    parts.push(mapRoot, h("div", { class: "after-map" },
+      button("Done mapping → Continue with questions", () => {
+        render();
+        requestAnimationFrame(() => document.getElementById("benefit-followup")?.scrollIntoView({ block: "start" }));
+      }, "primary")));
+    queueMicrotask(() => {
+      activeMap = createBenefitMap(mapRoot, {
+        mode: "benefits", benefitGroups: BENEFIT_GROUPS, focusAreas: FOCUS_AREAS,
+        hexes, snapshot: record.map,
+        onChange: snapshot => {
+          record.map = { ...snapshot, saved_at: new Date().toISOString() };
+          return save();
+        },
+      });
     });
-  });
-  return parts;
-}
-
-function renderFollowUp() {
-  const a = record.answers;
-  const parts = [h("h1", { text: "Follow-up questions" })];
-  const benefitsYes = a.benefits !== "No";
-  const status = a.map_status || MAP_CHOICES[0];
-  const mapped = status === MAP_CHOICES[0] && record.map.selected.length > 0;
-  const selectedBenefits = mapped ? mappedBenefits(record) : [];
-  const selectedGoods = GOODS.filter(good => selectedBenefits.includes(good));
-
-  if (!benefitsYes || status === "No benefits") {
-    parts.push(info("Since you reported no benefits, Questions 5–9 are skipped. Please answer Question 10 if you wish."));
   } else {
-    if (mapped) {
-      parts.push(card("5. How confident are you about the locations you marked?",
-        radios("confidence", CONFIDENCE_CHOICES, a.location_confidence,
-          v => answer("location_confidence", v)),
-        textInput("Identify any uncertain locations or explain what you would correct (optional)",
-          a.uncertain_locations, v => answer("uncertain_locations", v, { rerender: false }), true),
-        button("Return to map to correct selections", () => navigate("Mapping"))));
-    }
-
-    if (selectedGoods.length) {
-      const uses = a.good_use || (a.good_use = {});
-      parts.push(card("6. What do you use the goods you obtain for?",
-        caption("Answer for each good you mapped in Question 4."),
-        selectedGoods.map(good => {
-          const entry = uses[good] || {};
-          const setUse = (field, value, rerender) => {
-            uses[good] = { ...uses[good], [field]: value };
-            answer("good_use", uses, { rerender });
-          };
-          return h("div", { class: "subfield" },
-            select(good, GOODS_USES, entry.use, v => setUse("use", v, true)),
-            entry.use === "Other"
-              ? textInput(`Other use of ${good.toLowerCase()} (optional)`, entry.other,
-                v => setUse("other", v, false))
-              : null);
-        })));
-    }
-
-    if (selectedBenefits.length) {
-      // Drop rankings that no longer match the map, and duplicates (as app.py does).
-      const ranked = validRanking(record);
-      if (JSON.stringify(ranked) !== JSON.stringify(a.rank || [])) {
-        a.rank = ranked;
-        save();
-      }
-      // Keep later ranks when an earlier one changes, unless they now clash.
-      const setRank = (index, value) => {
-        let next = ranked.slice();
-        if (!value) next = next.slice(0, index);
-        else {
-          next[index] = value;
-          next = next.filter((item, i) => i <= index || item !== value);
-        }
-        answer("rank", next);
-      };
-      const labels = ["1st — Most important", "2nd — Next most important", "3rd — Third most important"];
-      const placeholders = ["Choose your first priority (optional)",
-        "Choose your second priority (optional)", "Choose your third priority (optional)"];
-      const selects = [];
-      for (let i = 0; i < 3; i += 1) {
-        const options = selectedBenefits.filter(b => !ranked.slice(0, i).includes(b));
-        if (i > ranked.length || !options.length) break;
-        selects.push(select(labels[i], options, ranked[i], v => setRank(i, v), placeholders[i]));
-      }
-      parts.push(card("7. Which benefits matter most to you?",
-        caption("Rank up to three benefits you mapped in Question 4, from most to least important."),
-        selects));
-    }
-
-    parts.push(card("8. How often have you received or experienced benefits?",
-      radios("frequency", FREQUENCY_CHOICES, a.benefit_frequency, v => answer("benefit_frequency", v))));
-
-    parts.push(card(mapped
-      ? "9. If the seagrass areas you marked were lost or damaged, which part of your life would be most affected?"
-      : "9. If seagrass areas that benefit you were lost or damaged, which part of your life would be most affected?",
-    radios("affected", AFFECTED_CHOICES, a.affected_life, v => answer("affected_life", v)),
-    a.affected_life === "Other"
-      ? textInput("Other impact (optional)", a.affected_life_other,
-        v => answer("affected_life_other", v, { rerender: false }))
-      : null));
+    parts.push(info(`Mapping skipped: ${mapStatus}.`));
   }
-
+  parts.push(h("h2", { id: "benefit-followup", class: "subtitle", text: "Follow-up questions" }));
+  const mapped = mapStatus === MAP_CHOICES[0] && record.map.selected.length > 0;
+  const selectedBenefits = mapped ? mappedBenefits(record) : [];
+  const selectedGoods = GOODS.filter(g => selectedBenefits.includes(g));
+  if (mapped) {
+    parts.push(card("2. How confident are you about the locations you marked?",
+      radios("confidence", CONFIDENCE_CHOICES, a.location_confidence, v => answer("location_confidence", v))));
+  }
+  if (selectedGoods.length) {
+    const uses = a.good_use || (a.good_use = {});
+    parts.push(card("3. How do you use the goods you collect from seagrass areas?",
+      caption("Answer for each item you mapped in Question 1."),
+      selectedGoods.map(good => {
+        const entry = uses[good] || {};
+        const updateUse = (field, val, rerender) => {
+          uses[good] = { ...uses[good], [field]: val };
+          answer("good_use", uses, { rerender });
+        };
+        return h("div", { class: "subfield" },
+          select(good, GOODS_USES, entry.use, v => updateUse("use", v, true)),
+          entry.use === "Other" ? textInput(`Other use of ${good.toLowerCase()} (optional)`, entry.other,
+            v => updateUse("other", v, false)) : null);
+      })));
+  }
+  if (selectedBenefits.length) {
+    const ranked = validRanking(record);
+    if (JSON.stringify(ranked) !== JSON.stringify(a.rank || [])) {
+      a.rank = ranked;
+      save();
+    }
+    const setRank = (index, value) => {
+      const next = ranked.slice();
+      if (!value) next.splice(index);
+      else {
+        next[index] = value;
+        for (let i = next.length - 1; i > index; i--) if (next[i] === value) next.splice(i, 1);
+      }
+      answer("rank", next);
+    };
+    const ranks = [];
+    for (let i = 0; i < 3; i++) {
+      const options = selectedBenefits.filter(b => !ranked.slice(0, i).includes(b));
+      if (i > ranked.length || !options.length) break;
+      ranks.push(select(["1st — Most important", "2nd — Next most important", "3rd — Third most important"][i],
+        options, ranked[i], v => setRank(i, v)));
+    }
+    parts.push(card("4. Which benefits matter most to you?",
+      caption("Choose up to three benefits from those you mapped in Question 1."), ranks));
+  }
+  parts.push(card("5. How often have you received or experienced benefits?",
+    radios("frequency", FREQUENCY_CHOICES, a.benefit_frequency, v => answer("benefit_frequency", v))));
+  parts.push(card("6. If the seagrass areas you marked were lost or damaged, which part of your life would be most affected?",
+    radios("affected", AFFECTED_CHOICES, a.affected_life, v => answer("affected_life", v)),
+    a.affected_life === "Other" ? textInput("Other impact (optional)", a.affected_life_other,
+      v => answer("affected_life_other", v, { rerender: false })) : null));
   const concerns = a.main_concerns || [];
   const toggleConcern = (choice, checked) => {
     let next;
@@ -407,22 +368,81 @@ function renderFollowUp() {
     answer("main_concerns", CONCERN_CHOICES.filter(c => next.includes(c)));
   };
   parts.push(card("10. What is your main concern about continuing to receive benefits from seagrass areas?",
-    caption("Select all that apply. ‘No concern’ and ‘Unsure’ are exclusive options."),
-    h("fieldset", { class: "choices" }, h("legend", { text: "Choose any that apply (optional)" }),
+    caption("Select all that apply. ‘No concern’ and ‘Unsure’ cannot be combined with other responses."),
+    h("fieldset", { class: "choices" }, h("legend", { text: "Select all that apply (optional)" }),
       CONCERN_CHOICES.map(choice => {
         const id = uid("concern");
         return h("label", { class: "choice", for: id },
-          h("input", {
-            type: "checkbox", id, checked: concerns.includes(choice),
-            onChange: event => toggleConcern(choice, event.target.checked),
-          }),
+          h("input", { type: "checkbox", id, checked: concerns.includes(choice),
+            onChange: e => toggleConcern(choice, e.target.checked) }),
           h("span", { text: choice }));
       })),
-    concerns.includes("Other")
-      ? textInput("Other concern (optional)", a.main_concerns_other,
-        v => answer("main_concerns_other", v, { rerender: false }))
-      : null));
+    concerns.includes("Other") ? textInput("Other concern (optional)", a.main_concerns_other,
+      v => answer("main_concerns_other", v, { rerender: false })) : null));
+  parts.push(card("11. Can you elaborate how seagrass areas are important to you or your community?",
+    textInput("Your response (optional)", a.importance_text,
+      v => answer("importance_text", v, { rerender: false }), true)));
+  parts.push(card("12. How has the way people in your community use seagrass areas changed over time?",
+    textInput("Your response (optional)", a.community_change_text,
+      v => answer("community_change_text", v, { rerender: false }), true)));
+  parts.push(button("Continue to Section 3 →", () => navigate("Changes in seagrass areas"), "primary"));
+  return parts;
+}
 
+function renderChanges() {
+  const a = record.answers;
+  const parts = [h("h1", { text: "Section 3: Changes in Seagrass Areas" })];
+  parts.push(card("1. Do you notice any areas where seagrass used to grow but is no longer present?",
+    radios("loss", LOSS_STATUS_CHOICES, a.loss_observed, v => answer("loss_observed", v))));
+  if (a.loss_observed === "Yes") {
+    const lossStatus = a.loss_map_status || LOSS_MAP_CHOICES[0];
+    parts.push(card("2. Where are these areas located?",
+      h("p", { text: "Please mark the locations on the PPGIS map where you remember seagrass growing in the past but no longer see it today." }),
+      caption("Select all grid cells where you believe seagrass has disappeared. You may select multiple locations, and review or change your selections."),
+      select("Mapping participation", LOSS_MAP_CHOICES, lossStatus,
+        v => answer("loss_map_status", v || LOSS_MAP_CHOICES[0]), "Choose an option")));
+    if (lossStatus === LOSS_MAP_CHOICES[0]) {
+      const mapRoot = h("div", { class: "pgis-root" });
+      parts.push(mapRoot);
+      queueMicrotask(() => {
+        activeMap = createBenefitMap(mapRoot, {
+          mode: "loss", benefitGroups: { "Seagrass loss": ["Seagrass no longer present"] },
+          focusAreas: FOCUS_AREAS, hexes, snapshot: record.loss_map,
+          onChange: snapshot => {
+            record.loss_map = { ...snapshot, saved_at: new Date().toISOString() };
+            return save();
+          },
+        });
+      });
+    } else {
+      parts.push(info(`Mapping skipped: ${lossStatus}.`));
+    }
+    parts.push(card("3. Approximately when did you last see seagrass in these areas?",
+      radios("loss_time", LOSS_TIME_CHOICES, a.last_seagrass_seen,
+        v => answer("last_seagrass_seen", v))));
+    parts.push(card("4. What is your main concern about continuing to receive benefits from seagrass areas?",
+      textInput("Your response (optional)", a.loss_concern_text,
+        v => answer("loss_concern_text", v, { rerender: false }), true)));
+  } else if (a.loss_observed === "No" || a.loss_observed === "Not sure") {
+    parts.push(info("The remaining questions in Section 3 are skipped."));
+  }
+  parts.push(button("Continue to Section 4 →", () => navigate("Tool accessibility"), "primary"));
+  return parts;
+}
+
+function renderAccessibility() {
+  const a = record.answers;
+  const parts = [
+    h("h1", { text: "Section 4: Tool’s Accessibility" }),
+    card("1. How easy or difficult was it to use the map?",
+      radios("map_ease", EASE_CHOICES, a.map_ease, v => answer("map_ease", v))),
+    card("2. Did you need assistance to complete the PPGIS mapping activity?",
+      radios("mapping_assistance", ASSISTANCE_CHOICES, a.mapping_assistance,
+        v => answer("mapping_assistance", v))),
+    card("3. Did you experience any difficulties using the map, or do you have suggestions for improving it?",
+      textInput("Your response (optional)", a.mapping_feedback,
+        v => answer("mapping_feedback", v, { rerender: false }), true)),
+  ];
   if (record.completed_at) {
     parts.push(h("div", { class: "success", text: "Thank you. Your responses have been saved on this device." }),
       button("Start a new participant", startNewParticipant, "primary"));
@@ -434,7 +454,7 @@ function renderFollowUp() {
 
 async function finishParticipant() {
   record.completed_at = new Date().toISOString();
-  record.stored = true; // Keep even an all-skipped survey: completion is an answer.
+  record.stored = true;
   await save();
   render();
 }
@@ -468,7 +488,7 @@ async function offlineReady() {
     return false;
   }
   const needed = ["index.html", "js/app.js", "js/map.js", "vendor/leaflet/leaflet.js",
-    "data/hexes.geojson", "data/coastline.geojson"];
+    "data/hexes.geojson"];
   const hits = await Promise.all(needed.map(path => caches.match(new URL(path, document.baseURI).href)));
   return hits.every(Boolean);
 }
@@ -477,6 +497,9 @@ async function renderData() {
   const records = (await listParticipants())
     .sort((x, y) => (y.updated_at || "").localeCompare(x.updated_at || ""));
   const completed = records.filter(r => r.completed_at).length;
+  const currentGrid = new Set(hexes.features.map(f => f.properties.hex_id));
+  const archivedCells = records.reduce((count, r) => count +
+    (r.map?.selected || []).filter(item => !currentGrid.has(item.hex_id)).length, 0);
   const pending = await unexportedCount(records);
   const persisted = navigator.storage && navigator.storage.persisted
     ? await navigator.storage.persisted().catch(() => false) : false;
@@ -527,21 +550,24 @@ async function renderData() {
         h("li", { text: persisted ? "Storage protected from automatic clearing ✓"
           : "Storage protection not granted by the browser (data is still saved; export often)." }),
         h("li", { text: `App version ${APP_VERSION}` }))),
+    archivedCells ? card("Older map locations detected",
+      h("p", { text: `${archivedCells} recorded cells use the former map grid. They cannot be displayed on the new Tanjung Pinang map or exported as current GeoJSON. Their IDs remain in the raw_participants section of the combined JSON export. Keep your original exports to preserve the old coordinates.` })) : null,
     card("Export",
-      h("p", { text: "Exports every participant on this device: one combined .json file (load it in the responses viewer), four CSV tables, and a GeoJSON map layer. On an iPad, choose “Save to Files”, AirDrop, or Mail in the share sheet. On a computer, they download as one .zip file." }),
+      h("p", { text: "Exports all participants: a combined JSON bundle, five CSV tables (including seagrass-loss locations), and two GeoJSON layers. On an iPad, choose Save to Files, AirDrop, or Mail. On a computer, exports download as one ZIP." }),
       exportBtn, status,
       caption("Exporting does not delete anything from this device. Export at the end of every field day.")),
     card("Participants on this device",
       records.length
         ? h("table", { class: "records" },
-          h("thead", {}, h("tr", {}, ["ID", "Started", "Last change", "Finished", "Mapped cells"]
+          h("thead", {}, h("tr", {}, ["ID", "Started", "Last change", "Finished", "Benefit cells", "Loss cells"]
             .map(t => h("th", { text: t })))),
           h("tbody", {}, records.map(r => h("tr", {},
             h("td", { text: r.participant_id + (r.participant_id === record.participant_id ? " (current)" : "") }),
             h("td", { text: new Date(r.created_at).toLocaleString() }),
             h("td", { text: r.updated_at ? new Date(r.updated_at).toLocaleString() : "" }),
             h("td", { text: r.completed_at ? "Yes" : "No" }),
-            h("td", { text: String(r.map.selected.length) })))))
+            h("td", { text: String(r.map?.selected?.length || 0) }),
+            h("td", { text: String(r.loss_map?.selected?.length || 0) })))))
         : caption("No participants saved yet.")),
     button("← Back to survey", () => { showingData = false; render(); }),
   );
@@ -559,9 +585,11 @@ function render() {
   }
   const builders = {
     "Introduction": renderIntroduction,
-    "Introductory questions": renderIntroQuestions,
-    "Mapping": renderMapping,
-    "Follow-up questions": renderFollowUp,
+    "Initial questions": renderInitialQuestions,
+    "Sociodemographic information": renderSociodemographic,
+    "Ecosystem benefits": renderBenefits,
+    "Changes in seagrass areas": renderChanges,
+    "Tool accessibility": renderAccessibility,
   };
   main.replaceChildren(...(builders[record.section] || renderIntroduction)());
   window.scrollTo(0, scroll);
@@ -589,18 +617,18 @@ function registerServiceWorker() {
 
 async function start() {
   dataButton.onclick = () => { showingData = true; exportMessage = ""; render(); window.scrollTo(0, 0); };
-  document.getElementById("version").textContent = `v${APP_VERSION}`;
   registerServiceWorker();
   try {
     await openDb();
-    [hexes, coastline] = await Promise.all([
-      loadJson("data/hexes.geojson"),
-      loadJson("data/coastline.geojson").catch(() => null),
-    ]);
+    hexes = await loadJson("data/hexes.geojson");
     deviceName = await getMeta("device_name", "");
     lastExportAt = await getMeta("last_export_at", null);
     const currentId = await getMeta("current_participant_id", null);
     record = (currentId && await getParticipant(currentId)) || blankRecord(currentId || newParticipantId());
+    // Older saved participant documents have no disappearance layer.
+    record.map ||= { selected: [], notes: "", saved_at: null };
+    record.loss_map ||= { selected: [], notes: "", saved_at: null };
+    record.answers ||= { good_use: {}, rank: [], main_concerns: [] };
     if (!currentId) await setMeta("current_participant_id", record.participant_id);
   } catch (error) {
     main.replaceChildren(h("div", { class: "banner error" },
