@@ -213,7 +213,7 @@ function renderIntroduction() {
   const parts = [];
   if (!deviceName) {
     parts.push(card("Before the first interview",
-      h("p", { text: "Give this device a short name (for example “iPad-2”) so exported data shows where it came from." }),
+      h("p", { text: "Name this device using the format [username-location] so exported data shows where it came from." }),
       button("Set device name", () => { showingData = true; render(); }, "primary")));
   }
   parts.push(
@@ -506,7 +506,7 @@ async function renderData() {
   const ready = await offlineReady();
   const status = h("p", { class: "caption export-status", "aria-live": "polite", text: exportMessage });
 
-  const nameField = textInput("Device name (for example “iPad-2”)", deviceName, async value => {
+  const nameField = textInput("Device name (username-location)", deviceName, async value => {
     deviceName = value.trim();
     await setMeta("device_name", deviceName);
     renderNav();
