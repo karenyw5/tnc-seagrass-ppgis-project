@@ -9,6 +9,8 @@ function emptySelection() { return Object.create(null); }
 
 export function createBenefitMap(root, options) {
   const { benefitGroups, focusAreas, hexes, snapshot, onChange } = options;
+  const t = options.translate || (text => text);
+  const tf = (text, values) => t(text).replace(/\{(\w+)\}/g, (_, key) => values[key] ?? "");
   const lossMode = options.mode === "loss";
 
   root.innerHTML = `
@@ -63,6 +65,18 @@ export function createBenefitMap(root, options) {
           placeholder="Anything else you want us to know?"></textarea>
       </div>
     </section>`;
+
+  // Translate only the map's static UI; category names remain canonical in saved data.
+  const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+  for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+    node.nodeValue = node.nodeValue.replace(/^(\s*)(.*?)(\s*)$/s,
+      (_, before, content, after) => before + t(content) + after);
+  }
+  for (const element of root.querySelectorAll("[aria-label], [placeholder]")) {
+    for (const attribute of ["aria-label", "placeholder"]) {
+      if (element.hasAttribute(attribute)) element.setAttribute(attribute, t(element.getAttribute(attribute)));
+    }
+  }
 
   const $ = selector => root.querySelector(selector);
   const benefitTabs = $('[data-role="benefit-tabs"]');
@@ -152,6 +166,14 @@ export function createBenefitMap(root, options) {
     maxBounds: L.latLngBounds([[0.70, 104.17], [1.16, 104.72]]),
     maxBoundsViscosity: 0.8,
   });
+  for (const [selector, label] of [[".leaflet-control-zoom-in", "Zoom in"],
+    [".leaflet-control-zoom-out", "Zoom out"]]) {
+    const control = root.querySelector(selector);
+    if (control) {
+      control.setAttribute("title", t(label));
+      control.setAttribute("aria-label", t(label));
+    }
+  }
   fitGrid();
   const tileSources = {
     streets: L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", {
@@ -169,13 +191,13 @@ export function createBenefitMap(root, options) {
     currentTiles = tileSources[choice] || null;
     if (currentTiles) currentTiles.addTo(map);
     locationStatus.textContent = !navigator.onLine && choice !== "offline"
-      ? "Offline: online background unavailable. The complete hexagon grid is still visible."
-      : choice === "offline" ? "Offline plain background: mapping grid only (no basemap tiles)." : "";
+      ? t("Offline: online background unavailable. The complete hexagon grid is still visible.")
+      : choice === "offline" ? t("Offline plain background: mapping grid only (no basemap tiles).") : "";
   };
   for (const tileLayer of Object.values(tileSources)) {
     tileLayer.on("tileerror", () => {
       if (currentTiles === tileLayer && !locationStatus.dataset.busy) {
-        locationStatus.textContent = "Online map tiles unavailable. The hexagon grid remains available.";
+        locationStatus.textContent = t("Online map tiles unavailable. The hexagon grid remains available.");
       }
     });
     tileLayer.on("load", () => {
@@ -189,7 +211,7 @@ export function createBenefitMap(root, options) {
   for (const [name] of Object.entries(focusAreas)) {
     const option = document.createElement("option");
     option.value = name;
-    option.textContent = name;
+    option.textContent = t(name);
     regionSelect.append(option);
   }
   regionSelect.onchange = fitGrid;
@@ -198,7 +220,7 @@ export function createBenefitMap(root, options) {
     L.circleMarker(info.center, {
       radius: 4, color: "#1d3340", weight: 2,
       fillColor: "#1d3340", fillOpacity: 1, interactive: false,
-    }).bindTooltip(name, { permanent: false, direction: "right", className: "pgis-place-label" })
+    }).bindTooltip(t(name), { permanent: false, direction: "right", className: "pgis-place-label" })
       .addTo(map);
   }
 
@@ -208,12 +230,12 @@ export function createBenefitMap(root, options) {
   let myAccuracyCircle = null;
   locateBtn.onclick = () => {
     if (!navigator.geolocation) {
-      locationStatus.textContent = "Location is not available in this browser.";
+      locationStatus.textContent = t("Location is not available in this browser.");
       return;
     }
     locateBtn.disabled = true;
     locationStatus.dataset.busy = "1";
-    locationStatus.textContent = "Finding your location…";
+    locationStatus.textContent = t("Finding your location…");
     const done = message => {
       locationStatus.textContent = message;
       delete locationStatus.dataset.busy;
@@ -229,7 +251,7 @@ export function createBenefitMap(root, options) {
           color: "#ffffff", weight: 2.5,
           fillColor: "#1675eb", fillOpacity: 1,
           interactive: false,
-        }).bindTooltip("Your current location").addTo(map);
+        }).bindTooltip(t("Your current location")).addTo(map);
         const accuracy = position.coords.accuracy;
         if (Number.isFinite(accuracy) && accuracy > 0) {
           myAccuracyCircle = L.circle(latlng, {
@@ -240,15 +262,15 @@ export function createBenefitMap(root, options) {
           }).addTo(map);
         }
         map.setView(latlng, Math.max(map.getZoom(), 12));
-        locateBtn.textContent = "Update my location";
-        done("Current location shown (approximate).");
+        locateBtn.textContent = t("Update my location");
+        done(t("Current location shown (approximate)."));
       },
       error => {
         done(error.code === 1
-          ? "Location permission denied. You can still use the map."
+          ? t("Location permission denied. You can still use the map.")
           : error.code === 2
-            ? "Location is currently unavailable (devices without GPS often cannot find it offline)."
-            : "Location request timed out. Try again.");
+            ? t("Location is currently unavailable (devices without GPS often cannot find it offline).")
+            : t("Location request timed out. Try again."));
       },
       { enableHighAccuracy: true, timeout: 12000, maximumAge: 60000 }
     );
@@ -278,8 +300,8 @@ export function createBenefitMap(root, options) {
       button.type = "button";
       button.className = "pgis-group-btn" + (name === group ? " active" : "");
       button.setAttribute("aria-pressed", String(name === group));
-      button.textContent = name === "Goods and livelihoods"
-        ? "Goods & livelihoods" : "Personal & community";
+      button.textContent = t(name === "Goods and livelihoods"
+        ? "Goods & livelihoods" : "Personal & community");
       button.onclick = () => {
         group = name;
         benefit = groups[name][0];
@@ -296,7 +318,7 @@ export function createBenefitMap(root, options) {
       button.className = "pgis-benefit-btn" + (option === benefit ? " active" : "");
       button.setAttribute("aria-pressed", String(option === benefit));
       const label = document.createElement("span");
-      label.textContent = option;
+      label.textContent = t(option);
       const count = document.createElement("small");
       count.className = "pgis-benefit-count";
       count.textContent = String(countFor(option));
@@ -314,10 +336,12 @@ export function createBenefitMap(root, options) {
 
   function refreshStatus(message = "") {
     const count = Object.keys(selected).length;
-    status.textContent = `${count} grid cells` +
-      (lossMode ? " marked as lost seagrass" : ` · ${countAssignments()} benefit assignments`) +
-      (saveState ? ` · ${saveState}` : "") +
-      (message ? ` · ${message}` : "");
+    status.textContent = tf("{count} grid cells", { count }) +
+      (lossMode ? t(" marked as lost seagrass")
+        : ` · ${tf("{count} benefit assignments", { count: countAssignments() })}`) +
+      (saveState ? ` · ${saveState.startsWith("NOT SAVED:")
+        ? tf("NOT SAVED: {error}", { error: saveState.slice("NOT SAVED: ".length) }) : t(saveState)}` : "") +
+      (message ? ` · ${t(message)}` : "");
     status.classList.toggle("error", saveState.startsWith("NOT SAVED"));
   }
 
@@ -378,7 +402,7 @@ export function createBenefitMap(root, options) {
   };
   clearBtn.onclick = () => {
     if (!Object.keys(selected).length) return;
-    if (!window.confirm(lossMode ? "Clear all marked loss locations?" : "Clear all mapped benefits and selections?")) return;
+    if (!window.confirm(t(lossMode ? "Clear all marked loss locations?" : "Clear all mapped benefits and selections?"))) return;
     commitChange(() => { selected = emptySelection(); });
   };
   notes.oninput = () => { persist(); refreshStatus(); };

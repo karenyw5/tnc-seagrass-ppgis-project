@@ -2,7 +2,7 @@
    Offline, the bundled hexagonal grid appears on a plain background without street/satellite tiles. */
 
 // Bump together with APP_VERSION in js/config.js whenever any file in docs/ changes.
-const CACHE_VERSION = "2.1.4";
+const CACHE_VERSION = "2.2.0";
 const CACHE_NAME = `seagrass-survey-${CACHE_VERSION}`;
 const ASSETS = [
   "./",
@@ -15,6 +15,7 @@ const ASSETS = [
   "fonts/montserrat-latin-ext.woff2",
   "js/app.js",
   "js/config.js",
+  "js/i18n.js",
   "js/db.js",
   "js/export.js",
   "js/map.js",

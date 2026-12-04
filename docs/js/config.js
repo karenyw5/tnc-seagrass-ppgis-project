@@ -1,6 +1,6 @@
 /* Survey display wording and stored canonical choices. Export identifiers are
    intentionally stable, regardless of future language/localization changes. */
-export const APP_VERSION = "2.1.4";
+export const APP_VERSION = "2.2.0";
 export const MAP_BOUNDS = [[0.78, 104.28], [1.04, 104.60]];
 export const FOCUS_AREAS = {
   "Tanjung Pinang": { center: [0.921, 104.485] },

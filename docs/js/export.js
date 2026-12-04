@@ -338,13 +338,13 @@ function download(file) {
  * Share or download the files. Resolves to "shared", "downloaded" or
  * "cancelled". Must be called directly from a tap/click handler.
  */
-export async function deliverFiles(files) {
+export async function deliverFiles(files, title = "Seagrass survey export") {
   if (navigator.canShare && navigator.share) {
     // Some share targets reject .geojson/.csv types; fall back to fewer files.
     for (const set of [files, files.filter(f => !f.name.endsWith(".geojson")), [files[0]]]) {
       if (!navigator.canShare({ files: set })) continue;
       try {
-        await navigator.share({ files: set, title: "Seagrass survey export" });
+        await navigator.share({ files: set, title });
         return "shared";
       } catch (error) {
         if (error && error.name === "AbortError") return "cancelled";
