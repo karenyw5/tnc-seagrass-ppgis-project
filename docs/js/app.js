@@ -189,12 +189,26 @@ function localizeMessage(message) {
   return t(message);
 }
 
-function showBanner(kind, message, key, actions = []) {
+function showBanner(kind, message, key, actions = [], dismissible = true) {
   if (key && banners.querySelector(`[data-key="${key}"]`)) return;
   const banner = h("div", { class: `banner ${kind}`, "data-key": key || "", "data-message": message },
     h("span", { text: localizeMessage(message) }), ...actions,
-    h("button", { type: "button", class: "link", text: "Dismiss", onClick: () => banner.remove() }));
+    dismissible ? h("button", { type: "button", class: "link", text: "Dismiss", onClick: () => banner.remove() }) : null);
   banners.append(banner);
+}
+
+function syncDeviceNameBanner() {
+  const banner = banners.querySelector('[data-key="device-name"]');
+  if (deviceName) {
+    banner?.remove();
+  } else if (!banner) {
+    showBanner("warn", "Name this device using the format [username-location] so exported data shows where it came from.",
+      "device-name", [button("Set device name", () => {
+        showingData = true;
+        render();
+        window.scrollTo(0, 0);
+      }, "primary small")], false);
+  }
 }
 
 function isStandalone() {
@@ -240,13 +254,7 @@ function renderNav() {
 }
 
 function renderIntroduction() {
-  const parts = [];
-  if (!deviceName) {
-    parts.push(card("Before the first interview",
-      h("p", { text: "Name this device using the format [username-location] so exported data shows where it came from." }),
-      button("Set device name", () => { showingData = true; render(); }, "primary")));
-  }
-  parts.push(
+  const parts = [
     h("h1", { text: "Seagrass Mapping Survey" }),
     h("p", { text: "We want to learn what you currently think about local seagrass habitats. Using this online mapping tool, we will ask you about the benefits, uses, and threats to seagrass in Indonesia, and which areas you think are most important to protect or restore. Your answers will help us compare local community views with practitioner views to improve coastal management. Your answers are private and will only be seen by the University of Michigan research team. If we publish or share any comments, we will use fake names (pseudonyms) so no one can identify you." }),
     card("Risks and Benefits", h("p", { text: "Your answers are anonymous, which means no one will know which answers belong to you. There are no known risks to taking part in this survey." })),
@@ -256,7 +264,7 @@ function renderIntroduction() {
       if (!record.answers.consent_started_at) record.answers.consent_started_at = new Date().toISOString();
       navigate("Initial questions");
     }, "primary"),
-  );
+  ];
   return parts;
 }
 
@@ -537,9 +545,11 @@ async function renderData() {
   const status = h("p", { class: "caption export-status", "aria-live": "polite", text: exportMessage });
 
   const nameField = textInput("Device name (username-location)", deviceName, async value => {
-    deviceName = value.trim();
-    await setMeta("device_name", deviceName);
+    const nextName = value.trim();
+    await setMeta("device_name", nextName);
+    deviceName = nextName;
     renderNav();
+    syncDeviceNameBanner();
   });
 
   const exportBtn = button(tf("Export all data ({count} participants)", { count: records.length }), async () => {
@@ -638,7 +648,8 @@ async function changeLanguage() {
     for (const action of banner.querySelectorAll("[data-original-label]")) {
       action.textContent = t(action.dataset.originalLabel);
     }
-    banner.querySelector(".link").textContent = t("Dismiss");
+    const dismissButton = banner.querySelector(".link");
+    if (dismissButton) dismissButton.textContent = t("Dismiss");
   }
   try {
     await setMeta("language", language);
@@ -696,6 +707,7 @@ async function start() {
     showBanner("warn", "For field interviews, add this app to the Home Screen (Share → Add to Home Screen) " +
       "and always open it from there. Answers saved in a browser tab are kept separately.", "standalone");
   }
+  syncDeviceNameBanner();
   requestPersistence();
   render();
   updateDataBadge();
