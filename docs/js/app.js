@@ -618,12 +618,14 @@ function registerServiceWorker() {
 async function start() {
   dataButton.onclick = () => { showingData = true; exportMessage = ""; render(); window.scrollTo(0, 0); };
   registerServiceWorker();
+  let isFirstVisit = false;
   try {
     await openDb();
     hexes = await loadJson("data/hexes.geojson");
     deviceName = await getMeta("device_name", "");
     lastExportAt = await getMeta("last_export_at", null);
     const currentId = await getMeta("current_participant_id", null);
+    isFirstVisit = !currentId;
     record = (currentId && await getParticipant(currentId)) || blankRecord(currentId || newParticipantId());
     // Older saved participant documents have no disappearance layer.
     record.map ||= { selected: [], notes: "", saved_at: null };
@@ -636,7 +638,7 @@ async function start() {
     return;
   }
 
-  if (!isStandalone()) {
+  if (isFirstVisit && !isStandalone()) {
     showBanner("warn", "For field interviews, add this app to the Home Screen (Share → Add to Home Screen) " +
       "and always open it from there. Answers saved in a browser tab are kept separately.", "standalone");
   }
