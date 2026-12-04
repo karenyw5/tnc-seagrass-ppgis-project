@@ -1,5 +1,4 @@
 # Seagrass Mapping Survey
-
 ## What the app does
 
 - Guides participants through consent, initial questions, sociodemographic information, ecosystem benefits, changes in seagrass areas, and feedback on the mapping tool. Questions are optional; some follow-ups depend on earlier answers.
