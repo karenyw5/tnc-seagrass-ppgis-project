@@ -17,6 +17,7 @@ import {
 } from "./db.js";
 import { createBenefitMap } from "./map.js";
 import { buildExportFiles, deliverFiles, mappedBenefits, validRanking } from "./export.js";
+import { translate } from "./i18n.js";
 
 const main = document.getElementById("main");
 const nav = document.getElementById("section-nav");
@@ -24,7 +25,12 @@ const headerInfo = document.getElementById("header-info");
 const saveIndicator = document.getElementById("save-indicator");
 const banners = document.getElementById("banners");
 const dataButton = document.getElementById("data-button");
+const languageButton = document.getElementById("language-toggle");
+const footer = document.getElementById("app-footer");
 
+let language = "en";
+const t = text => translate(String(text), language);
+const tf = (text, values) => t(text).replace(/\{(\w+)\}/g, (_, key) => values[key] ?? "");
 let record = null;
 let deviceName = "";
 let lastExportAt = null;
@@ -41,14 +47,15 @@ function h(tag, props = {}, ...children) {
   for (const [key, value] of Object.entries(props || {})) {
     if (value === undefined || value === null || value === false) continue;
     if (key === "class") el.className = value;
-    else if (key === "text") el.textContent = value;
+    else if (key === "text") el.textContent = t(value);
+    else if (["alt", "title", "aria-label", "placeholder"].includes(key)) el.setAttribute(key, t(value));
     else if (key.startsWith("on")) el[key.toLowerCase()] = value;
     else if (key in el && typeof value !== "string") el[key] = value;
     else el.setAttribute(key, value === true ? "" : value);
   }
   for (const child of children.flat()) {
     if (child === null || child === undefined || child === false) continue;
-    el.append(child instanceof Node ? child : document.createTextNode(String(child)));
+    el.append(child instanceof Node ? child : document.createTextNode(t(String(child))));
   }
   return el;
 }
@@ -64,7 +71,8 @@ function caption(text) { return h("p", { class: "caption", text }); }
 function info(text) { return h("div", { class: "info", text }); }
 
 function button(label, onClick, kind = "") {
-  return h("button", { type: "button", class: `btn ${kind}`.trim(), onClick, text: label });
+  return h("button", { type: "button", class: `btn ${kind}`.trim(), onClick, text: label,
+    "data-original-label": label });
 }
 
 /** Radio list with a "Clear answer" link (all questions are optional). */
@@ -156,9 +164,9 @@ function save() {
 
 function setSaveIndicator(state, error) {
   saveIndicator.className = "save-indicator " + state;
-  saveIndicator.textContent = state === "saving" ? "Saving…"
-    : state === "saved" ? "Saved on this device ✓"
-      : "NOT SAVED — " + (error && error.message ? error.message : "storage error");
+  saveIndicator.textContent = state === "saving" ? t("Saving…")
+    : state === "saved" ? t("Saved on this device ✓")
+      : tf("NOT SAVED — {error}", { error: error && error.message ? error.message : t("storage error") });
   if (state === "error") {
     showBanner("error", "Answers could not be saved on this device. Do not continue; " +
       "export existing data and contact the research team.", "save-error");
@@ -173,12 +181,34 @@ function answer(key, value, { rerender = true } = {}) {
 
 // ---------- banners ----------
 
-function showBanner(kind, message, key, actions = []) {
+function localizeMessage(message) {
+  for (const prefix of ["Could not read saved data: ", "Offline mode could not be set up: ",
+    "The survey could not start: ", "Could not save language preference: "]) {
+    if (message.startsWith(prefix)) return tf(prefix + "{error}", { error: message.slice(prefix.length) });
+  }
+  return t(message);
+}
+
+function showBanner(kind, message, key, actions = [], dismissible = true) {
   if (key && banners.querySelector(`[data-key="${key}"]`)) return;
-  const banner = h("div", { class: `banner ${kind}`, "data-key": key || "" },
-    h("span", { text: message }), ...actions,
-    h("button", { type: "button", class: "link", text: "Dismiss", onClick: () => banner.remove() }));
+  const banner = h("div", { class: `banner ${kind}`, "data-key": key || "", "data-message": message },
+    h("span", { text: localizeMessage(message) }), ...actions,
+    dismissible ? h("button", { type: "button", class: "link", text: "Dismiss", onClick: () => banner.remove() }) : null);
   banners.append(banner);
+}
+
+function syncDeviceNameBanner() {
+  const banner = banners.querySelector('[data-key="device-name"]');
+  if (deviceName) {
+    banner?.remove();
+  } else if (!banner) {
+    showBanner("warn", "Name this device using the format [username-location] so exported data shows where it came from.",
+      "device-name", [button("Set device name", () => {
+        showingData = true;
+        render();
+        window.scrollTo(0, 0);
+      }, "primary small")], false);
+  }
 }
 
 function isStandalone() {
@@ -196,6 +226,20 @@ function navigate(section) {
 }
 
 function renderNav() {
+  document.documentElement.lang = language;
+  document.title = t("Seagrass Mapping Survey");
+  document.querySelector(".brand strong").textContent = t("Seagrass Mapping Survey");
+  languageButton.setAttribute("aria-label", language === "en" ? "Switch to Bahasa Indonesia" : "Ganti ke bahasa Inggris");
+  languageButton.replaceChildren(
+    h("span", { class: language === "en" ? "active-lang" : "", text: "EN" }),
+    document.createTextNode(" / "),
+    h("span", { class: language === "id" ? "active-lang" : "", text: "ID" }));
+  footer.textContent = t("All questions are optional. Responses are anonymous and stored only on this device until exported.");
+  dataButton.textContent = t("Data & export");
+  dataButton.setAttribute("aria-label", dataButton.dataset.count
+    ? tf("Data and export, {count} participants not yet exported", { count: dataButton.dataset.count })
+    : t("Data and export"));
+  nav.setAttribute("aria-label", t("Survey sections"));
   nav.replaceChildren(...SECTIONS.map(section => h("button", {
     type: "button",
     class: "nav-btn" + (!showingData && record.section === section ? " active" : ""),
@@ -204,19 +248,13 @@ function renderNav() {
     text: section,
     onClick: () => navigate(section),
   })));
-  headerInfo.textContent = `Participant ${record.participant_id}` +
+  headerInfo.textContent = tf("Participant {participant_id}", { participant_id: record.participant_id }) +
     (deviceName ? ` · ${deviceName}` : "");
   dataButton.classList.toggle("active", showingData);
 }
 
 function renderIntroduction() {
-  const parts = [];
-  if (!deviceName) {
-    parts.push(card("Before the first interview",
-      h("p", { text: "Give this device a short name (for example “iPad-2”) so exported data shows where it came from." }),
-      button("Set device name", () => { showingData = true; render(); }, "primary")));
-  }
-  parts.push(
+  const parts = [
     h("h1", { text: "Seagrass Mapping Survey" }),
     h("p", { text: "We want to learn what you currently think about local seagrass habitats. Using this online mapping tool, we will ask you about the benefits, uses, and threats to seagrass in Indonesia, and which areas you think are most important to protect or restore. Your answers will help us compare local community views with practitioner views to improve coastal management. Your answers are private and will only be seen by the University of Michigan research team. If we publish or share any comments, we will use fake names (pseudonyms) so no one can identify you." }),
     card("Risks and Benefits", h("p", { text: "Your answers are anonymous, which means no one will know which answers belong to you. There are no known risks to taking part in this survey." })),
@@ -226,7 +264,7 @@ function renderIntroduction() {
       if (!record.answers.consent_started_at) record.answers.consent_started_at = new Date().toISOString();
       navigate("Initial questions");
     }, "primary"),
-  );
+  ];
   return parts;
 }
 
@@ -294,7 +332,7 @@ function renderBenefits() {
     queueMicrotask(() => {
       activeMap = createBenefitMap(mapRoot, {
         mode: "benefits", benefitGroups: BENEFIT_GROUPS, focusAreas: FOCUS_AREAS,
-        hexes, snapshot: record.map,
+        hexes, snapshot: record.map, translate: t,
         onChange: snapshot => {
           record.map = { ...snapshot, saved_at: new Date().toISOString() };
           return save();
@@ -302,7 +340,7 @@ function renderBenefits() {
       });
     });
   } else {
-    parts.push(info(`Mapping skipped: ${mapStatus}.`));
+    parts.push(info(tf("Mapping skipped: {status}.", { status: t(mapStatus) })));
   }
   parts.push(h("h2", { id: "benefit-followup", class: "subtitle", text: "Follow-up questions" }));
   const mapped = mapStatus === MAP_CHOICES[0] && record.map.selected.length > 0;
@@ -324,7 +362,7 @@ function renderBenefits() {
         };
         return h("div", { class: "subfield" },
           select(good, GOODS_USES, entry.use, v => updateUse("use", v, true)),
-          entry.use === "Other" ? textInput(`Other use of ${good.toLowerCase()} (optional)`, entry.other,
+          entry.use === "Other" ? textInput(tf("Other use of {good} (optional)", { good: t(good).toLowerCase() }), entry.other,
             v => updateUse("other", v, false)) : null);
       })));
   }
@@ -407,7 +445,7 @@ function renderChanges() {
       queueMicrotask(() => {
         activeMap = createBenefitMap(mapRoot, {
           mode: "loss", benefitGroups: { "Seagrass loss": ["Seagrass no longer present"] },
-          focusAreas: FOCUS_AREAS, hexes, snapshot: record.loss_map,
+          focusAreas: FOCUS_AREAS, hexes, snapshot: record.loss_map, translate: t,
           onChange: snapshot => {
             record.loss_map = { ...snapshot, saved_at: new Date().toISOString() };
             return save();
@@ -415,7 +453,7 @@ function renderChanges() {
         });
       });
     } else {
-      parts.push(info(`Mapping skipped: ${lossStatus}.`));
+      parts.push(info(tf("Mapping skipped: {status}.", { status: t(lossStatus) })));
     }
     parts.push(card("3. Approximately when did you last see seagrass in these areas?",
       radios("loss_time", LOSS_TIME_CHOICES, a.last_seagrass_seen,
@@ -479,7 +517,7 @@ async function updateDataBadge() {
     const count = await unexportedCount(await listParticipants());
     dataButton.dataset.count = count ? String(count) : "";
     dataButton.setAttribute("aria-label", count
-      ? `Data and export, ${count} participants not yet exported` : "Data and export");
+      ? tf("Data and export, {count} participants not yet exported", { count }) : t("Data and export"));
   } catch (_) { /* Badge is informational only. */ }
 }
 
@@ -487,7 +525,7 @@ async function offlineReady() {
   if (!("caches" in window) || !navigator.serviceWorker || !navigator.serviceWorker.controller) {
     return false;
   }
-  const needed = ["index.html", "js/app.js", "js/map.js", "vendor/leaflet/leaflet.js",
+  const needed = ["index.html", "js/app.js", "js/i18n.js", "js/map.js", "vendor/leaflet/leaflet.js",
     "data/hexes.geojson"];
   const hits = await Promise.all(needed.map(path => caches.match(new URL(path, document.baseURI).href)));
   return hits.every(Boolean);
@@ -506,19 +544,21 @@ async function renderData() {
   const ready = await offlineReady();
   const status = h("p", { class: "caption export-status", "aria-live": "polite", text: exportMessage });
 
-  const nameField = textInput("Device name (for example “iPad-2”)", deviceName, async value => {
-    deviceName = value.trim();
-    await setMeta("device_name", deviceName);
+  const nameField = textInput("Device name (username-location)", deviceName, async value => {
+    const nextName = value.trim();
+    await setMeta("device_name", nextName);
+    deviceName = nextName;
     renderNav();
+    syncDeviceNameBanner();
   });
 
-  const exportBtn = button(`Export all data (${records.length} participants)`, async () => {
-    if (!deviceName && !window.confirm("This device has no name yet. Export anyway?")) return;
+  const exportBtn = button(tf("Export all data ({count} participants)", { count: records.length }), async () => {
+    if (!deviceName && !window.confirm(t("This device has no name yet. Export anyway?"))) return;
     // Build files synchronously-ish so the share sheet keeps the tap's permission.
     const files = buildExportFiles(records, hexes, deviceName || "unnamed-device");
-    const result = await deliverFiles(files);
+    const result = await deliverFiles(files, t("Seagrass survey export"));
     if (result === "cancelled") {
-      status.textContent = "Export cancelled. Nothing was marked as exported.";
+      status.textContent = t("Export cancelled. Nothing was marked as exported.");
       return;
     }
     lastExportAt = new Date().toISOString();
@@ -536,11 +576,13 @@ async function renderData() {
     card("This device",
       nameField,
       h("ul", { class: "facts" },
-        h("li", { text: `${records.length} participants saved on this device (${completed} finished).` }),
+        h("li", { text: tf("{count} participants saved on this device ({completed} finished).",
+          { count: records.length, completed }) }),
         h("li", { class: pending ? "warn" : "", text: pending
-          ? `${pending} participant(s) changed since the last export.`
+          ? tf("{count} participant(s) changed since the last export.", { count: pending })
           : "Everything has been exported." }),
-        h("li", { text: `Last export: ${lastExportAt ? new Date(lastExportAt).toLocaleString() : "never"}` }),
+        h("li", { text: tf("Last export: {date}", { date: lastExportAt
+          ? new Date(lastExportAt).toLocaleString(language === "id" ? "id-ID" : "en-US") : t("never") }) }),
         h("li", { class: ready ? "" : "warn", text: ready
           ? "Ready for offline use ✓"
           : "Not ready for offline use yet: open this app once while online, then reload." }),
@@ -549,9 +591,9 @@ async function renderData() {
           : "Opened in a browser tab. For field use, add to Home Screen and open it from there." }),
         h("li", { text: persisted ? "Storage protected from automatic clearing ✓"
           : "Storage protection not granted by the browser (data is still saved; export often)." }),
-        h("li", { text: `App version ${APP_VERSION}` }))),
-    archivedCells ? card("Older map locations detected",
-      h("p", { text: `${archivedCells} recorded cells use the former map grid. They cannot be displayed on the new Tanjung Pinang map or exported as current GeoJSON. Their IDs remain in the raw_participants section of the combined JSON export. Keep your original exports to preserve the old coordinates.` })) : null,
+        h("li", { text: tf("App version {version}", { version: APP_VERSION }) }))),
+    ...(archivedCells ? [card("Older map locations detected",
+      h("p", { text: tf("{count} recorded cells use the former map grid. They cannot be displayed on the new Tanjung Pinang map or exported as current GeoJSON. Their IDs remain in the raw_participants section of the combined JSON export. Keep your original exports to preserve the old coordinates.", { count: archivedCells }) }))] : []),
     card("Export",
       h("p", { text: "Exports all participants: a combined JSON bundle, five CSV tables (including seagrass-loss locations), and two GeoJSON layers. On an iPad, choose Save to Files, AirDrop, or Mail. On a computer, exports download as one ZIP." }),
       exportBtn, status,
@@ -562,9 +604,9 @@ async function renderData() {
           h("thead", {}, h("tr", {}, ["ID", "Started", "Last change", "Finished", "Benefit cells", "Loss cells"]
             .map(t => h("th", { text: t })))),
           h("tbody", {}, records.map(r => h("tr", {},
-            h("td", { text: r.participant_id + (r.participant_id === record.participant_id ? " (current)" : "") }),
-            h("td", { text: new Date(r.created_at).toLocaleString() }),
-            h("td", { text: r.updated_at ? new Date(r.updated_at).toLocaleString() : "" }),
+            h("td", { text: r.participant_id + (r.participant_id === record.participant_id ? t(" (current)") : "") }),
+            h("td", { text: new Date(r.created_at).toLocaleString(language === "id" ? "id-ID" : "en-US") }),
+            h("td", { text: r.updated_at ? new Date(r.updated_at).toLocaleString(language === "id" ? "id-ID" : "en-US") : "" }),
             h("td", { text: r.completed_at ? "Yes" : "No" }),
             h("td", { text: String(r.map?.selected?.length || 0) }),
             h("td", { text: String(r.loss_map?.selected?.length || 0) })))))
@@ -595,6 +637,27 @@ function render() {
   window.scrollTo(0, scroll);
 }
 
+async function changeLanguage() {
+  language = language === "en" ? "id" : "en";
+  render();
+  updateDataBadge();
+  if (saveIndicator.classList.contains("saved")) saveIndicator.textContent = t("Saved on this device ✓");
+  if (saveIndicator.classList.contains("saving")) saveIndicator.textContent = t("Saving…");
+  for (const banner of banners.children) {
+    banner.querySelector("span").textContent = localizeMessage(banner.dataset.message);
+    for (const action of banner.querySelectorAll("[data-original-label]")) {
+      action.textContent = t(action.dataset.originalLabel);
+    }
+    const dismissButton = banner.querySelector(".link");
+    if (dismissButton) dismissButton.textContent = t("Dismiss");
+  }
+  try {
+    await setMeta("language", language);
+  } catch (error) {
+    showBanner("warn", "Could not save language preference: " + error.message, "language");
+  }
+}
+
 // ---------- start-up ----------
 
 async function loadJson(path) {
@@ -617,13 +680,17 @@ function registerServiceWorker() {
 
 async function start() {
   dataButton.onclick = () => { showingData = true; exportMessage = ""; render(); window.scrollTo(0, 0); };
+  languageButton.onclick = changeLanguage;
   registerServiceWorker();
+  let isFirstVisit = false;
   try {
     await openDb();
+    language = (await getMeta("language", "en")) === "id" ? "id" : "en";
     hexes = await loadJson("data/hexes.geojson");
     deviceName = await getMeta("device_name", "");
     lastExportAt = await getMeta("last_export_at", null);
     const currentId = await getMeta("current_participant_id", null);
+    isFirstVisit = !currentId;
     record = (currentId && await getParticipant(currentId)) || blankRecord(currentId || newParticipantId());
     // Older saved participant documents have no disappearance layer.
     record.map ||= { selected: [], notes: "", saved_at: null };
@@ -632,14 +699,15 @@ async function start() {
     if (!currentId) await setMeta("current_participant_id", record.participant_id);
   } catch (error) {
     main.replaceChildren(h("div", { class: "banner error" },
-      "The survey could not start: " + error.message));
+      localizeMessage("The survey could not start: " + error.message)));
     return;
   }
 
-  if (!isStandalone()) {
+  if (isFirstVisit && !isStandalone()) {
     showBanner("warn", "For field interviews, add this app to the Home Screen (Share → Add to Home Screen) " +
       "and always open it from there. Answers saved in a browser tab are kept separately.", "standalone");
   }
+  syncDeviceNameBanner();
   requestPersistence();
   render();
   updateDataBadge();
