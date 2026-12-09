@@ -433,12 +433,12 @@ export function createBenefitMap(root, options) {
   };
 
   // The map container may get its final size only after layout settles.
-  setTimeout(() => {
+  const resizeTimer = setTimeout(() => {
     map.invalidateSize();
     fitGrid();
   }, 20);
 
   return {
-    destroy() { map.remove(); root.replaceChildren(); },
+    destroy() { clearTimeout(resizeTimer); map.remove(); root.replaceChildren(); },
   };
 }

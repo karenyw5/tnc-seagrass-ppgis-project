@@ -1,6 +1,6 @@
 /* Survey display wording and stored canonical choices. Export identifiers are
    intentionally stable, regardless of future language/localization changes. */
-export const APP_VERSION = "2.2.6";
+export const APP_VERSION = "2.3.1";
 export const MAP_BOUNDS = [[0.78, 104.28], [1.04, 104.60]];
 export const FOCUS_AREAS = {
   "Tanjung Pinang": { center: [0.921, 104.485] },
@@ -42,10 +42,32 @@ export const FAMILIARITY_CHOICES = [
   "I have heard of seagrass but would not recognize it.",
   "I have never heard of seagrass.", "I am not sure.",
 ];
+export const RATED_BENEFITS = [
+  "Providing nursery habitats for fish and other marine animals",
+  "Supporting marine biodiversity",
+  "Supporting fisheries and seafood production",
+  "Providing resources used in traditional medicine",
+  "Protecting coastlines from waves and erosion",
+  "Storing carbon and helping mitigate climate change",
+  "Improving water quality",
+  "Supporting tourism and recreation",
+  "Supporting local livelihoods and income",
+  "Supporting cultural traditions and community identity",
+];
+export const AWARENESS_SCALE = [
+  "Not at all aware", "Slightly aware", "Moderately aware", "Very aware", "Extremely aware",
+];
+export const IMPORTANCE_SCALE = [
+  "Not at all important", "Slightly important", "Moderately important", "Very important", "Extremely important",
+];
+export const COMMUNITY_YEARS_CHOICES = [
+  "Less than 1 year", "1–5 years", "6–10 years", "11–15 years",
+  "More than 15 years", "I do not live in this community", "Prefer not to answer",
+];
 export const MAP_CHOICES = ["I want to map my benefits", "Cannot locate", "Prefer not to share", "Unsure"];
 export const LOSS_MAP_CHOICES = ["I want to mark areas", "Cannot locate", "Prefer not to share", "Unsure"];
 export const CONFIDENCE_CHOICES = ["Confident", "Locations are approximate", "Unsure"];
-export const GOODS_USES = ["Personal or household use", "Sale", "Both", "Other"];
+export const GOODS_USES = ["Personal or household use", "Income generation", "Both", "Other"];
 export const FREQUENCY_CHOICES = ["Daily or almost daily", "Weekly", "Monthly", "A few times", "Once", "Not in the past 12 months", "Unsure"];
 export const AFFECTED_CHOICES = [
   "Food for my household", "Income", "Relaxation or enjoyment",
@@ -63,8 +85,13 @@ export const ALTERNATIVE_INCOME_CHOICES = [
 ];
 export const CONCERN_CHOICES = [
   "Declining fish or seafood availability", "Pollution or declining water quality",
-  "Coastal development", "Damage to seagrass habitats", "Restricted access to important areas",
-  "Climate-related changes", "Other", "No concern", "Unsure",
+  "Coastal development and habitat loss",
+  "Physical damage to seagrass habitats (e.g., anchoring, dredging, boating)",
+  "Loss of coastal protection from storms and erosion",
+  "Reduced access to coastal or fishing areas",
+  "Climate-related changes and associated environmental impacts",
+  "Loss of tourism, recreation, or educational opportunities",
+  "Other", "No concern", "Unsure",
 ];
 export const EXCLUSIVE_CONCERNS = ["No concern", "Unsure"];
 export const LOSS_STATUS_CHOICES = ["Yes", "No", "Not sure"];

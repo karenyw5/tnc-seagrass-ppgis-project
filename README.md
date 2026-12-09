@@ -2,7 +2,7 @@
 
 ## What the app does
 
-- Guides participants through consent, initial questions, sociodemographic information, ecosystem benefits, changes in seagrass areas, and feedback on the mapping tool. Questions are optional; some follow-ups depend on earlier answers.
+- Guides participants through the Field Survey Version 4 questionnaire: consent, seagrass familiarity, awareness and importance ratings for ten benefits, a benefits screener, sociodemographic information, ecosystem benefits, changes in seagrass areas, and feedback on the mapping tool. Questions are optional; some follow-ups depend on earlier answers.
 - Lets participants tap hexagonal map cells to mark benefits. One cell can have multiple benefits. A separate map records places where seagrass is no longer observed. Both maps support undo, clear, and optional notes.
 - Switches the interface between English and Bahasa Indonesia with the **EN / ID** button at the top right. The selected language is remembered on that installation; exported answer values remain in a consistent format.
 - Saves answers and map edits automatically in the browser's IndexedDB. **Data & export** shows saved participants, export status, and whether the app is ready for offline use.

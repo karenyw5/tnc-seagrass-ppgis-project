@@ -160,6 +160,10 @@ p { margin: 0 0 12px; }
 .field textarea { min-height: 90px; resize: vertical; }
 .subfield { padding: 4px 0 8px; border-bottom: 1px dashed var(--line-soft); }
 .subfield:last-child { border-bottom: 0; }
+.rating-list { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 270px), 1fr)); gap: 10px; }
+.rating-item { padding: 12px; border: 1px solid var(--line-soft); border-radius: 8px; background: #fff; }
+.rating-item label { display: block; font-weight: 600; margin-bottom: 8px; }
+.rating-item select { width: 100%; min-height: 44px; padding: 8px; font: inherit; border: 1px solid #bacad2; border-radius: 8px; background: #fff; color: var(--text); }
 
 .info, .success {
   border-radius: 8px; padding: 12px 14px; margin: 10px 0;

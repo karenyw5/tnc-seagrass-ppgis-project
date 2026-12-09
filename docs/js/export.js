@@ -7,13 +7,14 @@ import { ALL_BENEFITS, GOODS, APP_VERSION } from "./config.js";
 export const TABLE_COLUMNS = {
   participant_surveys: [
     "participant_id", "occupation", "occupation_other", "familiarity",
-    "receives_benefits", "concerns", "completed_at", "updated_at",
+    "awareness_ratings_json", "importance_ratings_json", "receives_benefits",
+    "concerns", "completed_at", "updated_at",
     "map_status", "location_confidence", "uncertain_locations",
     "goods_uses_json", "top_benefits_json", "benefit_frequency",
     "affected_life", "affected_life_other", "main_concerns_json", "main_concerns_other",
     "device_name", "created_at", "consent_started_at", "gender", "education",
-    "education_other", "age_group", "income_share", "expense_reduction",
-    "alternative_income_difficulty", "importance_text", "community_change_text",
+    "education_other", "age_group", "years_in_community", "income_share", "expense_reduction",
+    "alternative_income_difficulty", "decline_impacts_text", "importance_text", "community_change_text",
     "loss_observed", "loss_map_status", "last_seagrass_seen", "loss_concern_text",
     "map_ease", "mapping_assistance", "mapping_feedback",
   ],
@@ -32,16 +33,17 @@ export const TABLE_COLUMNS = {
 };
 
 /** Distinct mapped benefits, in questionnaire order. */
-export function mappedBenefits(record) {
+export function mappedBenefits(record, knownHexIds = null) {
   const values = new Set(
-    (record.map.selected || []).flatMap(item => item.categories || [])
+    (record.map.selected || []).filter(item => !knownHexIds || knownHexIds.has(item.hex_id))
+      .flatMap(item => item.categories || [])
   );
   return ALL_BENEFITS.filter(choice => values.has(choice));
 }
 
 /** Ranked choices that are still valid, stopping at the first gap (as app.py does). */
-export function validRanking(record) {
-  const selected = mappedBenefits(record);
+export function validRanking(record, knownHexIds = null) {
+  const selected = mappedBenefits(record, knownHexIds);
   const ranked = [];
   for (const value of record.answers.rank || []) {
     if (value && selected.includes(value) && !ranked.includes(value)) ranked.push(value);
@@ -50,9 +52,9 @@ export function validRanking(record) {
   return ranked;
 }
 
-function surveyRow(record) {
+function surveyRow(record, knownHexIds) {
   const a = record.answers;
-  const selectedGoods = GOODS.filter(good => mappedBenefits(record).includes(good));
+  const selectedGoods = GOODS.filter(good => mappedBenefits(record, knownHexIds).includes(good));
   const uses = {};
   for (const good of selectedGoods) {
     const entry = (a.good_use || {})[good];
@@ -66,6 +68,8 @@ function surveyRow(record) {
     occupation: a.occupation ?? null,
     occupation_other: a.occupation === "Other" ? a.occupation_other || "" : "",
     familiarity: a.familiarity ?? null,
+    awareness_ratings_json: JSON.stringify(a.awareness_ratings || {}),
+    importance_ratings_json: JSON.stringify(a.importance_ratings || {}),
     receives_benefits: a.benefits ?? null,
     concerns: "",
     completed_at: record.completed_at,
@@ -74,7 +78,7 @@ function surveyRow(record) {
     location_confidence: a.location_confidence ?? null,
     uncertain_locations: a.uncertain_locations || "",
     goods_uses_json: JSON.stringify(uses),
-    top_benefits_json: JSON.stringify(validRanking(record)),
+    top_benefits_json: JSON.stringify(validRanking(record, knownHexIds)),
     benefit_frequency: a.benefit_frequency ?? null,
     affected_life: a.affected_life ?? null,
     affected_life_other: a.affected_life === "Other" ? a.affected_life_other || "" : "",
@@ -87,9 +91,11 @@ function surveyRow(record) {
     education: a.education ?? null,
     education_other: a.education === "Other" ? a.education_other || "" : "",
     age_group: a.age_group ?? null,
+    years_in_community: a.years_in_community ?? null,
     income_share: a.benefits !== "No" ? a.income_share ?? null : null,
     expense_reduction: a.benefits !== "No" ? a.expense_reduction ?? null : null,
     alternative_income_difficulty: a.benefits !== "No" ? a.alternative_income_difficulty ?? null : null,
+    decline_impacts_text: a.benefits !== "No" ? a.decline_impacts_text || "" : "",
     importance_text: a.benefits !== "No" ? a.importance_text || "" : "",
     community_change_text: a.benefits !== "No" ? a.community_change_text || "" : "",
     loss_observed: a.loss_observed ?? null,
@@ -109,7 +115,7 @@ export function buildTables(records, hexes) {
     lost_seagrass_hexes: [],
   };
   for (const record of records) {
-    tables.participant_surveys.push(surveyRow(record));
+    tables.participant_surveys.push(surveyRow(record, known));
     const map = record.map || {};
     const selected = record.answers.benefits !== "No" &&
       (!record.answers.map_status || record.answers.map_status === "I want to map my benefits")
