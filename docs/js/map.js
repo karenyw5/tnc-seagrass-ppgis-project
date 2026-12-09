@@ -100,6 +100,7 @@ export function createBenefitMap(root, options) {
   const groupNames = Object.keys(groups);
   const validBenefits = new Set(groupNames.flatMap(name => groups[name]));
   let selected = emptySelection();
+  let legacySelections = [];
   let group = groupNames[0];
   let benefit = groups[group][0];
   let saveState = "";
@@ -111,9 +112,9 @@ export function createBenefitMap(root, options) {
   for (const feature of hexes.features) lookup.set(feature.properties.hex_id, feature);
 
   const currentSnapshot = () => ({
-    selected: Object.entries(selected).map(([hex_id, response]) => ({
+    selected: [...legacySelections, ...Object.entries(selected).map(([hex_id, response]) => ({
       hex_id, categories: [...response.categories],
-    })),
+    }))],
     notes: notes.value,
     // Separate text entries for both "Other" benefit groups, avoiding ambiguous exports.
     other_benefit_texts: Object.fromEntries(Object.entries(otherTexts).filter(
@@ -124,9 +125,13 @@ export function createBenefitMap(root, options) {
 
   const restore = (saved) => {
     selected = emptySelection();
+    legacySelections = [];
     if (saved && Array.isArray(saved.selected)) {
       for (const record of saved.selected) {
-        if (!lookup.has(record.hex_id)) continue;
+        if (!lookup.has(record.hex_id)) {
+          legacySelections.push(clone(record));
+          continue;
+        }
         const categories = Array.isArray(record.categories)
           ? [...new Set(record.categories.filter(cat => validBenefits.has(cat)))] : [];
         if (categories.length) selected[record.hex_id] = { categories };

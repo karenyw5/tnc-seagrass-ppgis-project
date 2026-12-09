@@ -237,7 +237,7 @@ export function buildExportFiles(records, hexes, deviceName, now = new Date()) {
     exported_at: now.toISOString(),
     tables,
     // Preserve untouched on-device source records as an archival safety net.
-    // Older Bali-map hex IDs do not exist in the new Riau grid, but remain here.
+    // Responses from earlier grids retain their original cell IDs here.
     raw_participants: records,
   };
   files.push(new File([JSON.stringify(bundle, null, 1)], `${prefix}_all.json`,

@@ -539,7 +539,8 @@ async function renderData() {
   const completed = records.filter(r => r.completed_at).length;
   const currentGrid = new Set(hexes.features.map(f => f.properties.hex_id));
   const archivedCells = records.reduce((count, r) => count +
-    (r.map?.selected || []).filter(item => !currentGrid.has(item.hex_id)).length, 0);
+    (r.map?.selected || []).filter(item => !currentGrid.has(item.hex_id)).length +
+    (r.loss_map?.selected || []).filter(item => !currentGrid.has(item.hex_id)).length, 0);
   const pending = await unexportedCount(records);
   const persisted = navigator.storage && navigator.storage.persisted
     ? await navigator.storage.persisted().catch(() => false) : false;
@@ -595,7 +596,7 @@ async function renderData() {
           : "Storage protection not granted by the browser (data is still saved; export often)." }),
         h("li", { text: tf("App version {version}", { version: APP_VERSION }) }))),
     ...(archivedCells ? [card("Older map locations detected",
-      h("p", { text: tf("{count} recorded cells use the former map grid. They cannot be displayed on the new Tanjung Pinang map or exported as current GeoJSON. Their IDs remain in the raw_participants section of the combined JSON export. Keep your original exports to preserve the old coordinates.", { count: archivedCells }) }))] : []),
+      h("p", { text: tf("{count} recorded cells use a former map grid. They cannot be displayed on the current map or exported as current GeoJSON. Their IDs remain in the raw_participants section of the combined JSON export. Keep your original exports to preserve the old coordinates.", { count: archivedCells }) }))] : []),
     card("Export",
       h("p", { text: "Exports all participants: a combined JSON bundle, five CSV tables (including seagrass-loss locations), and two GeoJSON layers. On an iPad, choose Save to Files, AirDrop, or Mail. On a computer, exports download as one ZIP." }),
       exportBtn, status,

@@ -16,6 +16,12 @@ Both survey maps show a switchable **Seagrass extent** layer over the Tanjung Pi
 
 To rebuild `docs/data/seagrass_extent.geojson` after updating the source shapefile, install `pyshp`, `pyproj`, and `shapely`, then run `python tools/build_seagrass_layer.py` from the project root. Keep the source shapefile outside version control because it is large; the clipped web layer is the file served by the app.
 
+## Survey grid size
+
+The Tanjung Pinang map has 176 regular hexagons. Each has a 1 km apothem (center to edge), a side length of about 1.155 km, and an area of about 3.464 km². The cells follow the saved study footprint in `tools/tanjung_pinang_grid_footprint.geojson`; rebuild `docs/data/hexes.geojson` with `python tools/build_tanjung_pinang_grid.py` after installing `shapely` and `pyproj`.
+
+Changing the grid gives the cells new IDs. Earlier map selections stay in the raw participant JSON export, but cannot be displayed or exported as current GeoJSON. Export existing field data before adopting a new grid.
+
 ## Install for field use
 1. On each field device, open the published address while online. On iPhone or iPad, use Safari's **Share → Add to Home Screen**. On Android, use the browser's **Install app** or **Add to Home screen** option.
 2. Always launch the installed Home Screen app for interviews. Answers entered in an ordinary browser tab can be stored separately from answers in the Home Screen app.
