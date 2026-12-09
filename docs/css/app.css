@@ -225,6 +225,7 @@ p { margin: 0 0 12px; }
 .pgis-legend-dot.active {background:#a77ce8; border:1px solid #69299b;}
 .pgis-legend-dot.other {background:#54b1ed; border:1px solid #146394;}
 .pgis-legend-dot.none {background:#fff; border:1px solid #5d7480;}
+.pgis-legend-dot.seagrass {background:rgba(57,231,95,.62); border:1px solid #08783b;}
 .pgis-map .leaflet-interactive {cursor:pointer;}
 .pgis-place-label {font-weight:700; font-size:.8rem;}
 .pgis-bottom {display:flex; align-items:center; justify-content:space-between; gap:10px; padding:12px 15px; background:#f3f8fb; flex-wrap:wrap; border-top:1px solid #dae3e9;}
@@ -251,6 +252,8 @@ p { margin: 0 0 12px; }
   padding: 10px 12px; background: #f9fbfc; border-bottom: 1px solid #dae3e9;
 }
 .pgis-map-controls label { font-weight: 600; font-size: .8rem; }
+.pgis-map-controls .pgis-layer-toggle {display:flex; align-items:center; gap:6px; cursor:pointer;}
+.pgis-layer-toggle input {width:18px; height:18px; accent-color:#187348;}
 .pgis-map-controls select {
   max-width: 205px; min-height: 40px; border: 1px solid #bacad2;
   border-radius: 7px; background: white; font: inherit; font-size: .85rem; padding: 5px;

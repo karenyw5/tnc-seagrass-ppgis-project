@@ -1,8 +1,8 @@
 /* Service worker caches the survey + grid, never third-party tile layers.
-   Offline, the bundled hexagonal grid appears on a plain background without street/satellite tiles. */
+   Offline, the bundled hexagonal grid appears on a plain background without topographic/satellite tiles. */
 
 // Bump together with APP_VERSION in js/config.js whenever any file in docs/ changes.
-const CACHE_VERSION = "2.2.1";
+const CACHE_VERSION = "2.2.4";
 const CACHE_NAME = `seagrass-survey-${CACHE_VERSION}`;
 const ASSETS = [
   "./",
@@ -35,6 +35,9 @@ self.addEventListener("install", event => {
     const cache = await caches.open(CACHE_NAME);
     // "reload" skips the browser's HTTP cache so a new version gets fresh files.
     await cache.addAll(ASSETS.map(url => new Request(url, { cache: "reload" })));
+    try {
+      await cache.add(new Request("data/seagrass_extent.geojson", { cache: "reload" }));
+    } catch (_) { /* The survey and mapping grid still work if the reference layer is missing. */ }
     await self.skipWaiting();
   })());
 });

@@ -37,6 +37,7 @@ let lastExportAt = null;
 let showingData = false;
 let exportMessage = ""; // Survives the Data screen re-rendering after an export.
 let hexes = null;
+let seagrassExtent = null;
 let activeMap = null;
 let writeChain = Promise.resolve();
 
@@ -332,7 +333,7 @@ function renderBenefits() {
     queueMicrotask(() => {
       activeMap = createBenefitMap(mapRoot, {
         mode: "benefits", benefitGroups: BENEFIT_GROUPS, focusAreas: FOCUS_AREAS,
-        hexes, snapshot: record.map, translate: t,
+        hexes, seagrassExtent, snapshot: record.map, translate: t,
         onChange: snapshot => {
           record.map = { ...snapshot, saved_at: new Date().toISOString() };
           return save();
@@ -445,7 +446,7 @@ function renderChanges() {
       queueMicrotask(() => {
         activeMap = createBenefitMap(mapRoot, {
           mode: "loss", benefitGroups: { "Seagrass loss": ["Seagrass no longer present"] },
-          focusAreas: FOCUS_AREAS, hexes, snapshot: record.loss_map, translate: t,
+          focusAreas: FOCUS_AREAS, hexes, seagrassExtent, snapshot: record.loss_map, translate: t,
           onChange: snapshot => {
             record.loss_map = { ...snapshot, saved_at: new Date().toISOString() };
             return save();
@@ -527,6 +528,7 @@ async function offlineReady() {
   }
   const needed = ["index.html", "js/app.js", "js/i18n.js", "js/map.js", "vendor/leaflet/leaflet.js",
     "data/hexes.geojson"];
+  if (seagrassExtent) needed.push("data/seagrass_extent.geojson");
   const hits = await Promise.all(needed.map(path => caches.match(new URL(path, document.baseURI).href)));
   return hits.every(Boolean);
 }
@@ -687,6 +689,12 @@ async function start() {
     await openDb();
     language = (await getMeta("language", "en")) === "id" ? "id" : "en";
     hexes = await loadJson("data/hexes.geojson");
+    try {
+      seagrassExtent = await loadJson("data/seagrass_extent.geojson");
+    } catch (_) {
+      seagrassExtent = null;
+      showBanner("warn", "Seagrass reference layer is unavailable. You can still use the mapping grid.", "seagrass");
+    }
     deviceName = await getMeta("device_name", "");
     lastExportAt = await getMeta("last_export_at", null);
     const currentId = await getMeta("current_participant_id", null);

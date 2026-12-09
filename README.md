@@ -8,7 +8,13 @@
 - Saves answers and map edits automatically in the browser's IndexedDB. **Data & export** shows saved participants, export status, and whether the app is ready for offline use.
 - Exports all participants as a JSON bundle, five CSV tables, and two GeoJSON layers. On devices with file sharing, the app offers the share sheet; otherwise it downloads one ZIP file.
 
-Street and satellite map backgrounds require internet access. The survey and hexagonal grid can work offline after the app has been loaded and cached; choose **Offline plain background** when offline. The grid and photos bundled here are not verified local seagrass boundaries or Riau Islands reference photos—review and replace them before field deployment.
+Topographic and satellite map backgrounds require internet access. The survey and hexagonal grid can work offline after the app has been loaded and cached; choose **Offline plain background** when offline. The grid and photos bundled here are not verified local seagrass boundaries or Riau Islands reference photos—review and replace them before field deployment.
+
+## Seagrass reference layer
+
+Both survey maps show a switchable **Seagrass extent** layer over the Tanjung Pinang study area. It is clipped from the supplied national `Seagrass Extent/Seagrass_Extent.shp` file, using its `Padang lamun` polygons in Kepulauan Riau. The layer is a visual reference; participants still select the existing hexagonal cells, and the reference polygons are not included in response exports. It is cached for offline use. The source file's coverage and date should be checked with the data provider before using it as evidence of current local seagrass.
+
+To rebuild `docs/data/seagrass_extent.geojson` after updating the source shapefile, install `pyshp`, `pyproj`, and `shapely`, then run `python tools/build_seagrass_layer.py` from the project root. Keep the source shapefile outside version control because it is large; the clipped web layer is the file served by the app.
 
 ## Install for field use
 1. On each field device, open the published address while online. On iPhone or iPad, use Safari's **Share → Add to Home Screen**. On Android, use the browser's **Install app** or **Add to Home screen** option.

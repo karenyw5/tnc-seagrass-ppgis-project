@@ -11,7 +11,7 @@ python -m pip install -r requirements.txt
 python -m streamlit run app.py
 ```
 
-Requires Streamlit 1.51+ (Components v2). Shapely and PyProj generate the demo hexagons. Leaflet and OpenStreetMap tiles currently load from the internet.
+Requires Streamlit 1.51+ (Components v2). Shapely and PyProj generate the demo hexagons. Leaflet and Esri World Topographic Map tiles currently load from the internet.
 
 ## Survey pages
 
