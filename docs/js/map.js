@@ -8,10 +8,11 @@ function clone(value) { return JSON.parse(JSON.stringify(value)); }
 function emptySelection() { return Object.create(null); }
 
 export function createBenefitMap(root, options) {
-  const { benefitGroups, focusAreas, hexes, snapshot, onChange } = options;
+  const { benefitGroups, focusAreas, hexes, seagrassExtent, snapshot, onChange } = options;
   const t = options.translate || (text => text);
   const tf = (text, values) => t(text).replace(/\{(\w+)\}/g, (_, key) => values[key] ?? "");
   const lossMode = options.mode === "loss";
+  const hasSeagrass = Boolean(seagrassExtent?.features?.length);
 
   root.innerHTML = `
     <section class="pgis-panel">
@@ -41,18 +42,20 @@ export function createBenefitMap(root, options) {
           <div class="pgis-map-controls">
             <label for="pgis-basemap">Map background</label>
             <select id="pgis-basemap" data-role="basemap">
-              <option value="streets">Street map (online)</option>
+              <option value="topographic">Topographic map (online)</option>
               <option value="satellite">Satellite imagery (online)</option>
               <option value="offline">Offline plain background</option>
             </select>
             <label for="pgis-region">Study area</label>
             <select id="pgis-region" data-role="region"><option value="">Tanjung Pinang coast</option></select>
+            ${hasSeagrass ? '<label class="pgis-layer-toggle"><input type="checkbox" data-role="seagrass-layer" checked /> Seagrass extent</label>' : ''}
           </div>
           <div class="pgis-map" data-role="map" aria-label="Interactive seagrass benefit mapping grid"></div>
           <div class="pgis-location-status" data-role="location-status" role="status" aria-live="polite"></div>
           <div class="pgis-legend"><span class="pgis-legend-dot active"></span> ${lossMode ? "Seagrass no longer present" : "Current benefit"}
             ${lossMode ? "" : '<span class="pgis-legend-dot other"></span> Other mapped benefits'}
             <span class="pgis-legend-dot none"></span> Not marked
+            ${hasSeagrass ? '<span class="pgis-legend-dot seagrass"></span> Seagrass extent (reference)' : ''}
           </div>
         </div>
       </div>
@@ -91,11 +94,13 @@ export function createBenefitMap(root, options) {
   const clearBtn = $('[data-role="clear"]');
   const basemapSelect = $('[data-role="basemap"]');
   const regionSelect = $('[data-role="region"]');
+  const seagrassToggle = $('[data-role="seagrass-layer"]');
 
   const groups = benefitGroups;
   const groupNames = Object.keys(groups);
   const validBenefits = new Set(groupNames.flatMap(name => groups[name]));
   let selected = emptySelection();
+  let legacySelections = [];
   let group = groupNames[0];
   let benefit = groups[group][0];
   let saveState = "";
@@ -107,9 +112,9 @@ export function createBenefitMap(root, options) {
   for (const feature of hexes.features) lookup.set(feature.properties.hex_id, feature);
 
   const currentSnapshot = () => ({
-    selected: Object.entries(selected).map(([hex_id, response]) => ({
+    selected: [...legacySelections, ...Object.entries(selected).map(([hex_id, response]) => ({
       hex_id, categories: [...response.categories],
-    })),
+    }))],
     notes: notes.value,
     // Separate text entries for both "Other" benefit groups, avoiding ambiguous exports.
     other_benefit_texts: Object.fromEntries(Object.entries(otherTexts).filter(
@@ -120,9 +125,13 @@ export function createBenefitMap(root, options) {
 
   const restore = (saved) => {
     selected = emptySelection();
+    legacySelections = [];
     if (saved && Array.isArray(saved.selected)) {
       for (const record of saved.selected) {
-        if (!lookup.has(record.hex_id)) continue;
+        if (!lookup.has(record.hex_id)) {
+          legacySelections.push(clone(record));
+          continue;
+        }
         const categories = Array.isArray(record.categories)
           ? [...new Set(record.categories.filter(cat => validBenefits.has(cat)))] : [];
         if (categories.length) selected[record.hex_id] = { categories };
@@ -175,10 +184,22 @@ export function createBenefitMap(root, options) {
     }
   }
   fitGrid();
+  if (hasSeagrass) {
+    map.createPane("seagrassReference").style.zIndex = 350;
+    const seagrassLayer = L.geoJSON(seagrassExtent, {
+      pane: "seagrassReference",
+      interactive: false,
+      style: { color: "#08783b", weight: 0.9, fillColor: "#39e75f", fillOpacity: 0.62 },
+    }).addTo(map);
+    seagrassToggle.onchange = () => {
+      if (seagrassToggle.checked) seagrassLayer.addTo(map);
+      else map.removeLayer(seagrassLayer);
+    };
+  }
   const tileSources = {
-    streets: L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", {
-      maxZoom: 19,
-      attribution: "&copy; OpenStreetMap contributors",
+    topographic: L.tileLayer("https://server.arcgisonline.com/ArcGIS/rest/services/World_Topo_Map/MapServer/tile/{z}/{y}/{x}", {
+      maxZoom: 18,
+      attribution: "Tiles &copy; Esri, HERE, Garmin, FAO, NOAA, USGS, OpenStreetMap contributors, and the GIS User Community",
     }),
     satellite: L.tileLayer("https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}", {
       maxZoom: 18,
@@ -207,7 +228,7 @@ export function createBenefitMap(root, options) {
     });
   }
   basemapSelect.onchange = () => setBackground(basemapSelect.value);
-  setBackground("streets");
+  setBackground("topographic");
   for (const [name] of Object.entries(focusAreas)) {
     const option = document.createElement("option");
     option.value = name;
@@ -412,12 +433,12 @@ export function createBenefitMap(root, options) {
   };
 
   // The map container may get its final size only after layout settles.
-  setTimeout(() => {
+  const resizeTimer = setTimeout(() => {
     map.invalidateSize();
     fitGrid();
   }, 20);
 
   return {
-    destroy() { map.remove(); root.replaceChildren(); },
+    destroy() { clearTimeout(resizeTimer); map.remove(); root.replaceChildren(); },
   };
 }

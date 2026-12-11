@@ -163,9 +163,9 @@ export default function (component) {
       preferCanvas: true,
       zoomControl: true,
     }).setView(data.focus_areas.Sanur.center, 13);
-    L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
-      maxZoom: 19,
-      attribution: '&copy; OpenStreetMap contributors'
+    L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Topo_Map/MapServer/tile/{z}/{y}/{x}', {
+      maxZoom: 18,
+      attribution: 'Tiles &copy; Esri, HERE, Garmin, FAO, NOAA, USGS, OpenStreetMap contributors, and the GIS User Community'
     }).addTo(map);
 
     for (const [name, info] of Object.entries(data.focus_areas)) {
